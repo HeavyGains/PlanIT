@@ -1,0 +1,38 @@
+/* Layout: one full-screen 3D scene, a small title chip top-left, controls bottom. Single dark look by choice (space scene). */
+:root {
+  --space: #06232a;
+  --ink: #eef3ff;
+  --ink-dim: #b9c9e6;
+  --glass: rgba(10, 30, 45, 0.55);
+  --edge: rgba(190, 220, 255, 0.25);
+  --amber: #ffb54a;
+  --font-display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+  --font-body: "Nunito", system-ui, sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; }
+body { background: var(--space); color: var(--ink); font-family: var(--font-body); overflow: hidden; }
+#scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#scene:active { cursor: grabbing; }
+.chip {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: max(16px, env(safe-area-inset-left, 0px));
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 14px; padding: 10px 14px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); max-width: calc(100% - 32px);
+}
+.chip h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1.25rem; letter-spacing: 0.02em; }
+.chip p { margin: 2px 0 0; color: var(--ink-dim); font-size: 0.82rem; }
+.bar {
+  position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); left: 0; right: 0;
+  display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+.bar button {
+  pointer-events: auto; font: 600 0.85rem var(--font-body); color: var(--ink);
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; cursor: pointer;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.bar button:hover { border-color: var(--amber); }
+.bar button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#err[hidden] { display: none; }
+#err { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--ink-dim); }
