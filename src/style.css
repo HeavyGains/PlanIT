@@ -36,3 +36,8 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 .bar button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 #err[hidden] { display: none; }
 #err { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--ink-dim); }
+/* Tablets and phones: bigger buttons that are easy to tap */
+@media (pointer: coarse) {
+  .bar { gap: 10px; }
+  .bar button { min-height: 46px; padding: 10px 18px; font-size: 0.95rem; }
+}

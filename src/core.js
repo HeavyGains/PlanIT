@@ -28,13 +28,15 @@ export function noise3(x, y, z) {
 export const noise2 = (x, y) => noise3(x, y, 0.5);
 
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Tablets and phones (touch is the main pointer) get lighter graphics settings so the game stays smooth.
+export const touchDevice = matchMedia('(pointer: coarse)').matches;
 
 export const canvas = document.getElementById('scene');
 let r;
 try { r = new THREE.WebGLRenderer({ canvas, antialias: true }); }
 catch (e) { document.getElementById('err').hidden = false; throw e; }
 export const renderer = r;
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, touchDevice ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;

@@ -157,9 +157,6 @@ for (const f of FALLS) {
     lump.castShadow = true;
     island.add(lump);
   }
-  const glow = new THREE.PointLight(0x58dcff, 1.4, 4, 2);
-  glow.position.set(f.pool.x, 0.6, f.pool.z);
-  island.add(glow);
 
   // ---- spray where the fall breaks up ----
   const end = line[line.length - 1], n = 46, sp = new Float32Array(n * 3), seeds = new Float32Array(n * 3);
