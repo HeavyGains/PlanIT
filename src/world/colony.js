@@ -1,5 +1,6 @@
 // The starting colony: habitat dome with its room, entry tunnel, tank, flag, lamps, solar panels, greenhouse and the ice cave.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, rr } from '../core.js';
 import { island, paintSnow } from './island.js';
 import { snowP, metal, darkMetal, paintedMetal, amberGlow, deck, composite, cargo, cargoPale, soil } from './materials.js';
@@ -301,49 +302,30 @@ const AIRLOCK = (() => {
 
 
 // ---------- astronauts ----------
-// Chibi colonists in cream suits with orange trim and clear bubble helmets, with a human face inside. About 1.3 tall:
-// they set the scale for everything else (doors, rover, dome).
+// The colonist model was generated from Jason's reference art (Tripo) and slimmed down in Blender
+// (public/models/colonist.glb, about 14,000 triangles). The model is 1 unit tall; colonists stand about 1.3 m,
+// and they set the scale for everything else (doors, rover, dome).
 {
-  const suit = new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.7 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0xf08a3c, roughness: 0.6 });
-  const bubble = new THREE.MeshStandardMaterial({ color: 0xdff4ff, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2a1c18, roughness: 0.6 });
-  const blush = new THREE.MeshStandardMaterial({ color: 0xf08a8a, roughness: 0.8 });
-  const tone = hex => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75 });
-  const cyan = new THREE.MeshStandardMaterial({ color: 0x7fe8ff, emissive: 0x3fd8ff, emissiveIntensity: 1.6 });
-  const part = (g, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-  function astronaut(x, z, facing, { wave = false, skin = 0xf2c9a0, hair = 0x5a3a22 } = {}) {
+  const HEIGHT = 1.3, spots = [];
+  function astronaut(x, z, facing) {
     const g = new THREE.Group();
-    for (const sx of [-0.11, 0.11]) {
-      part(g, new THREE.CapsuleGeometry(0.085, 0.16, 3, 8), suit, sx, 0.24, 0);          // legs
-      part(g, new THREE.BoxGeometry(0.19, 0.1, 0.26), trim, sx, 0.05, 0.03);               // boots
-    }
-    part(g, new THREE.CapsuleGeometry(0.21, 0.2, 4, 10), suit, 0, 0.58, 0);               // body
-    part(g, new THREE.TorusGeometry(0.2, 0.035, 6, 16), trim, 0, 0.44, 0).rotation.x = Math.PI / 2; // belt
-    part(g, new THREE.BoxGeometry(0.3, 0.36, 0.16), suit, 0, 0.62, -0.22);                 // life-support pack
-    part(g, new THREE.BoxGeometry(0.1, 0.06, 0.03), cyan, 0, 0.66, 0.205);                 // chest light
-    part(g, new THREE.BoxGeometry(0.06, 0.1, 0.03), cyan, 0, 0.72, -0.305);                // pack light
-    const armL = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, -0.27, 0.6, 0); armL.rotation.z = -0.35;
-    const armR = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, wave ? 0.31 : 0.27, wave ? 0.82 : 0.6, 0); armR.rotation.z = wave ? 2.5 : 0.35;
-    part(g, new THREE.SphereGeometry(0.08, 10, 8), trim, -0.33, 0.45, 0);                   // gloves
-    part(g, new THREE.SphereGeometry(0.08, 10, 8), trim, wave ? 0.42 : 0.33, wave ? 0.98 : 0.45, 0);
-    part(g, new THREE.TorusGeometry(0.2, 0.04, 6, 16), trim, 0, 0.84, 0).rotation.x = Math.PI / 2; // collar ring
-    // a person's head inside the clear helmet: skin, hair, eyes, rosy cheeks and a smile
-    const HY = 1.02;
-    part(g, new THREE.SphereGeometry(0.215, 18, 14), tone(skin), 0, HY, 0);
-    const hairCap = part(g, new THREE.SphereGeometry(0.228, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), tone(hair), 0, HY + 0.012, -0.012); hairCap.rotation.x = -0.38;
-    for (const sx of [-0.075, 0.075]) {
-      const eye = part(g, new THREE.SphereGeometry(0.03, 10, 8), dark, sx, HY + 0.01, 0.198); eye.scale.set(1, 1.3, 0.5);
-      const cheek = part(g, new THREE.SphereGeometry(0.035, 8, 6), blush, sx * 1.65, HY - 0.055, 0.178); cheek.scale.set(1, 0.7, 0.4);
-    }
-    const smile = part(g, new THREE.TorusGeometry(0.045, 0.011, 5, 12, Math.PI), dark, 0, HY - 0.06, 0.2); smile.rotation.z = Math.PI; // arc opens upward = a smile
-    const dome = part(g, new THREE.SphereGeometry(0.31, 20, 14), bubble, 0, HY, 0); dome.castShadow = false; dome.renderOrder = 3;
     g.position.set(x, 0, z); g.rotation.y = facing;
-    island.add(g);
+    island.add(g); spots.push(g);
     block(x, z, 0.4);
     return g;
   }
-  astronaut(...AIRLOCK.greet, AIRLOCK.angle, { wave: true, skin: 0xf2c9a0, hair: 0x5a3a22 }); // waving just outside the airlock
-  astronaut(8.0, 5.6, 2.2, { skin: 0x9c6a48, hair: 0x231a16 });                // checking the greenhouse
-  astronaut(-8.6, 3.0, -2.4, { skin: 0xe9b890, hair: 0xd8a23a });              // by the storage tank
+  astronaut(...AIRLOCK.greet, AIRLOCK.angle);   // just outside the airlock
+  astronaut(8.0, 5.6, 2.2);                     // checking the greenhouse
+  astronaut(-8.6, 3.0, -2.4);                   // by the storage tank
+  // the model file loads a moment after the page opens; each colonist appears as soon as it arrives
+  new GLTFLoader().load('/models/colonist.glb', gltf => {
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      // a little self-light from the model's own colors, so the cream suit stays cream under the blue moonlight
+      o.material.emissive = new THREE.Color(0xffffff); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.3;
+    });
+    gltf.scene.scale.setScalar(HEIGHT);
+    spots.forEach((g, i) => g.add(i ? gltf.scene.clone() : gltf.scene));
+  }, undefined, err => console.error('Could not load the colonist model', err));
 }
