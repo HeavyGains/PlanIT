@@ -188,7 +188,7 @@ lamp(-9.2, 4.2); lamp(8.2, 0.2);
   const g = new THREE.Group();
   const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 1.5), metal); bed.position.y = 0.2;
   const dirt = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 1.3), soil); dirt.position.y = 0.41; g.add(dirt);
-  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, -Math.PI / 2, Math.PI),
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, 0, Math.PI), // the top half: an arch over the bed from one long side to the other
     new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.3, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }));
   // (depthWrite off: otherwise the near half of the glass hides the far half, and only one side shows at a time)
   roof.rotation.z = Math.PI / 2; roof.position.y = 0.4; roof.renderOrder = 2;
@@ -200,7 +200,12 @@ lamp(-9.2, 4.2); lamp(8.2, 0.2);
   for (const x of [-1.4, -0.47, 0.47, 1.4]) { // metal hoops that hold the glass
     const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.03, 6, 18, Math.PI), darkMetal);
     hoop.rotation.y = Math.PI / 2; hoop.position.set(x, 0.4, 0); g.add(hoop);
+    // each hoop is bolted to the bed with a foot on both sides, so the frame is clearly fixed to the base
+    for (const z of [-0.76, 0.76]) { const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.1), darkMetal); foot.position.set(x, 0.33, z); g.add(foot); }
   }
+  // a base rail runs all the way round the top of the bed; the hoops and glass sit on it
+  for (const z of [-0.75, 0.75]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.07, 0.08), darkMetal); rail.position.set(0, 0.42, z); g.add(rail); }
+  for (const x of [-1.4, 1.4]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 1.58), darkMetal); rail.position.set(x, 0.42, 0); g.add(rail); }
   const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.8, 6), darkMetal); ridge.rotation.z = Math.PI / 2; ridge.position.y = 1.16; g.add(ridge);
   for (let i = 0; i < 6; i++) {
     const s = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 5), new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.5, flatShading: true }));
