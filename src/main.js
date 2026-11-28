@@ -14,6 +14,7 @@ import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { rover, wheels, roverParts } from './world/rover.js';
+import { updateBuddy } from './world/buddy.js';
 import { shards, sparkles } from './world/ambient.js';
 import { roadAt, ROAD_LENGTH, kOf } from './world/layout.js';
 import { grid, initGrid, setGridShown, updateGrid, ORIGIN, blockers } from './grid.js';
@@ -86,6 +87,7 @@ function tick() {
   roverParts.body.rotation.z = Math.sin(t * 3.1 * m) * 0.015;
   // the drifting flakes stay around whatever you are looking at
   sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
+  updateBuddy(t * m);
   updateGrid(t);
 
   if (tween) {

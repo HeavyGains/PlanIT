@@ -241,7 +241,7 @@ lamp(-9.2, 4.2); lamp(8.2, 0.2);
 // A proper room between the dome and the outside: 3.6 m wide, 5 m long and 3.4 m tall,
 // with a pair of sliding metal doors (1.6 m x 2.2 m), portholes, a ramp and a status light.
 // Built in real metres (not inside the doubled habitat group) so its sizes are exactly what they say.
-const AIRLOCK = (() => {
+export const AIRLOCK = (() => {
   const dir = new THREE.Vector2(0.571, 0.821);                 // which way it points out from the dome
   const at = d => [BASE.x + dir.x * d, BASE.z + dir.y * d];    // a spot d metres out from the dome's centre
   return { dir, at, angle: Math.atan2(dir.x, dir.y), centre: at(7.6), greet: at(13.2) };
