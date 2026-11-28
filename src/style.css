@@ -68,3 +68,4 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   border-radius: 14px; padding: 10px 16px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 @media (max-width: 640px) { #toast { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); } }
+.scout button.choosing { background: linear-gradient(180deg, #ffd08a, #ffab45); border-color: #fff0d6; box-shadow: 0 6px 22px rgba(255, 170, 70, 0.45); }

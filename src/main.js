@@ -14,7 +14,8 @@ import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { rover, wheels, roverParts } from './world/rover.js';
-import { buddy, updateBuddy, scout, startScout, canScout } from './world/buddy.js';
+import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from './world/buddy.js';
+import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
 import { shards, sparkles } from './world/ambient.js';
 import { roadAt, ROAD_LENGTH, kOf } from './world/layout.js';
@@ -42,9 +43,14 @@ addEventListener('resize', resize); resize();
 const hint = document.getElementById('hint'), hintText = hint.textContent;
 // friendly tile names: a letter (or two) for the column, a number for the row
 const colName = i => { const n = i - ORIGIN.i; return (n >= 26 ? String.fromCharCode(64 + Math.floor(n / 26)) : '') + String.fromCharCode(65 + n % 26); };
+let choosing = false; // true while the player is picking where to send the buddy
+const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE, 64), new THREE.MeshBasicMaterial({ color: 0x8ff3ff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
+  onPick: t => { if (choosing && t) sendBuddy(t); },
   onHover: t => {
+    aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (!t) { hint.textContent = hintText; return; }
     // tapping a found resource spot says what it is and what it gives
     const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
@@ -66,22 +72,45 @@ const scoutBtn = document.getElementById('scout'), foundLabel = document.getElem
 let toastTimer = 0, follow = false;
 function say(text, seconds = 6) { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, seconds * 1000); }
 function syncScout() {
-  foundLabel.textContent = `Spots found: ${foundCount()} of ${spots.length}`;
-  scoutBtn.disabled = !canScout();
-  scoutBtn.textContent = scout.state === 'idle' ? (spots.some(s => !s.found) ? 'Scout' : 'All found!') : scout.state === 'scan' ? 'Scanning…' : scout.state === 'out' ? 'Scouting…' : 'Coming home…';
+  foundLabel.textContent = `Spots found: ${foundCount()}`;
+  scoutBtn.disabled = scout.state !== 'idle';
+  scoutBtn.textContent = choosing ? 'Cancel' : scout.state === 'idle' ? 'Scout' : scout.state === 'scan' ? 'Scanning…' : scout.state === 'out' ? 'Scouting…' : 'Coming home…';
+  scoutBtn.classList.toggle('choosing', choosing);
+}
+// which way to the nearest spot still hidden, in plain words (north is the far side of the island from the home view)
+function hintToward(from) {
+  const hidden = spots.filter(s => !s.found);
+  if (!hidden.length) return 'There is nothing left to find. You have found everything!';
+  const near = hidden.reduce((a, b) => Math.hypot(a.x - from.x, a.z - from.z) < Math.hypot(b.x - from.x, b.z - from.z) ? a : b);
+  const words = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+  const dir = words[Math.round(Math.atan2(near.z - from.z, near.x - from.x) / (Math.PI / 4) + 8) % 8];
+  const d = Math.hypot(near.x - from.x, near.z - from.z);
+  return `Nothing here, but the antenna is twitching. Try ${d < 16 ? 'a little' : 'farther'} to the ${dir}.`;
 }
 scout.onChange = state => {
   syncScout();
-  if (state === 'out') say('Your buddy is off to explore. Watch it go!', 5);
+  if (state === 'out') say('Your buddy is on its way. Watch it go!', 5);
   if (state === 'scan') say('Scanning under the snow…', 4);
   if (state === 'back') {
     const names = scout.lastFound.map(s => KINDS[s.kind].name);
-    const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
-    say(`Found ${names.length} ${names.length === 1 ? 'spot' : 'spots'}: ${list}!`, 8);
+    if (!names.length) say(hintToward(scout.scannedAt), 9);
+    else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}!`, 8);
   }
   if (state === 'idle') follow = false;
 };
-scoutBtn.onclick = () => { if (startScout()) { follow = true; if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); } } };
+// Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
+function setChoosing(on) {
+  choosing = on; if (!on) aim.visible = false;
+  if (on) say('Tap the snow where your buddy should scout. The ring shows how far it can scan.', 12);
+  syncScout();
+}
+function sendBuddy(tile) {
+  if (!startScoutAt(tile.x, tile.z)) { say('Your buddy cannot get there. Try another place.', 5); return; }
+  choosing = false; aim.visible = false; follow = true;
+  if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); }
+  syncScout();
+}
+scoutBtn.onclick = () => { if (choosing) { setChoosing(false); toast.hidden = true; } else if (canScout()) setChoosing(true); };
 // the camera follows the buddy on its trip, until you take over by dragging
 canvas.addEventListener('pointerdown', () => { follow = false; });
 syncScout();
@@ -125,6 +154,7 @@ function tick() {
   sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
   updateBuddy(t, dt * m);
   updateResources(t * m, dt);
+  updateFog(t * m);
   if (follow) { // glide the view along with the buddy
     const k = Math.min(1, dt * 2.5), dx = (buddy.position.x - controls.target.x) * k, dz = (buddy.position.z - controls.target.z) * k;
     controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz;
@@ -152,4 +182,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScout }; // handy for testing from the browser console
+window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt }; // handy for testing from the browser console

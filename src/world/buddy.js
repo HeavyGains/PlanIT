@@ -8,11 +8,12 @@ import { AIRLOCK } from './colony.js';
 import { block } from '../grid.js';
 import { findPath } from '../game/pathfind.js';
 import { spots, reveal } from '../game/resources.js';
+import { clearFog } from '../game/fog.js';
 
 const HEIGHT = 0.8;      // metres: about knee-high to a colonist (the model itself is 1 unit tall)
 const SPEED = 4.6;       // metres per second at a trot
 const SCAN_TIME = 3.2;   // seconds spent scanning
-const SCAN_RANGE = 15;   // how far the scanner reaches
+export const SCAN_RANGE = 8;   // metres: how far the scanner reaches around the buddy
 
 export const buddy = new THREE.Group();
 const parts = {};        // name -> { node, rest position/rotation }
@@ -51,26 +52,16 @@ const rings = [0, 1, 2].map(() => {
 
 // ---------- scouting ----------
 // state: 'idle' | 'out' | 'scan' | 'back'
-export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [] };
+export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], cleared: 0 };
 const setState = s => { scout.state = s; scout.onChange && scout.onChange(s); };
 
-export const canScout = () => scout.state === 'idle' && spots.some(s => !s.found);
+export const canScout = () => scout.state === 'idle';
 
-// Send the buddy out. It heads for the nearest spot it hasn't found yet, and its scan there
-// also picks up the two next-nearest hidden spots within range.
-export function startScout() {
+// Send the buddy to scan around a ground point the player chose. It walks as close as it can get.
+export function startScoutAt(x, z) {
   if (!canScout()) return false;
-  const hidden = spots.filter(s => !s.found);
-  const first = hidden[0]; // spots are sorted nearest-first
-  const others = hidden.slice(1).map(s => ({ s, d: Math.hypot(s.x - first.x, s.z - first.z) })).sort((a, b) => a.d - b.d);
-  const inRange = others.filter(o => o.d <= SCAN_RANGE).slice(0, 2).map(o => o.s);
-  // always find three if three are left, even when they are spread out
-  while (inRange.length < 2 && others[inRange.length]) inRange.push(others[inRange.length].s);
-  scout.targets = [first, ...inRange];
-  // stand a couple of metres short of the first spot, on the side facing home
-  const dx = HOME.x - first.x, dz = HOME.z - first.z, l = Math.hypot(dx, dz) || 1;
-  const path = findPath(buddy.position.x, buddy.position.z, first.x + dx / l * 3.2, first.z + dz / l * 3.2);
-  if (!path) { scout.targets.forEach(reveal); scout.lastFound = scout.targets; setState('idle'); return true; } // no way there: find it from afar
+  const path = findPath(buddy.position.x, buddy.position.z, x, z);
+  if (!path) return false; // nowhere to stand near there
   scout.path = path; scout.seg = 1;
   setState('out');
   return true;
@@ -95,21 +86,31 @@ const turnToward = (angle, dt) => { const diff = Math.atan2(Math.sin(angle - bud
 export function updateBuddy(t, dt) {
   // --- what it is doing ---
   if (scout.state === 'out') {
-    if (walk(dt)) { scout.timer = 0; scout.revealed = 0; setState('scan'); }
+    if (walk(dt)) {
+      scout.timer = 0; scout.revealed = 0; scout.cleared = 0;
+      // whatever lies hidden inside the scan circle will be found, nearest first
+      scout.targets = spots.filter(s => !s.found && Math.hypot(s.x - buddy.position.x, s.z - buddy.position.z) <= SCAN_RANGE)
+        .sort((a, b) => Math.hypot(a.x - buddy.position.x, a.z - buddy.position.z) - Math.hypot(b.x - buddy.position.x, b.z - buddy.position.z));
+      setState('scan');
+    }
   } else if (scout.state === 'scan') {
     scout.timer += dt;
-    const first = scout.targets[0];
-    turnToward(Math.atan2(first.x - buddy.position.x, first.z - buddy.position.z), dt);
+    buddy.rotation.y += dt * 1.4; // turns slowly on the spot, looking all around
     rings.forEach((r, i) => { // three ripples, one after another
       const life = ((scout.timer * 0.75 - i * 0.33) % 1 + 1) % 1;
       r.visible = true; r.position.x = buddy.position.x; r.position.z = buddy.position.z;
-      r.scale.setScalar(0.5 + life * SCAN_RANGE); r.material.opacity = (1 - life) * 0.75;
+      r.scale.setScalar(0.5 + life * (SCAN_RANGE - 0.5)); r.material.opacity = (1 - life) * 0.75;
     });
+    // the fog rolls back from the buddy as the scan spreads
+    const reach = SCAN_RANGE * 1.15 * Math.min(1, scout.timer / (SCAN_TIME * 0.8));
+    if (reach - scout.cleared > 0.5) { clearFog(buddy.position.x, buddy.position.z, reach, 0.3); scout.cleared = reach; }
     // spots appear one at a time during the second half of the scan
     const due = Math.floor((scout.timer - SCAN_TIME * 0.45) / (SCAN_TIME * 0.18)) + 1;
     while (scout.revealed < Math.min(due, scout.targets.length)) reveal(scout.targets[scout.revealed++]);
     if (scout.timer >= SCAN_TIME) {
       scout.targets.forEach(reveal); scout.lastFound = scout.targets;
+      clearFog(buddy.position.x, buddy.position.z, SCAN_RANGE * 1.15, 0.3);
+      scout.scannedAt = { x: buddy.position.x, z: buddy.position.z };
       rings.forEach(r => { r.visible = false; });
       scout.path = findPath(buddy.position.x, buddy.position.z, HOME.x, HOME.z) || [{ x: buddy.position.x, z: buddy.position.z }, { x: HOME.x, z: HOME.z }];
       scout.seg = 1;

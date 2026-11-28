@@ -49,7 +49,7 @@ const OPEN = new THREE.Color(0x4fd8ff), TAKEN = new THREE.Color(0xff9a5a);
 let overlay, marker, markerFill, parent;
 
 // Call once, after the whole world is built. `onHover(tile|null)` fires when the pointed-at tile changes.
-export function initGrid({ island, camera, canvas, onHover }) {
+export function initGrid({ island, camera, canvas, onHover, onPick }) {
   parent = island;
   buildTiles();
 
@@ -97,7 +97,7 @@ export function initGrid({ island, camera, canvas, onHover }) {
   canvas.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY } : null; }); // a second finger means pinch or slide, not a tap
   canvas.addEventListener('pointerup', e => { // a tap (not a drag) also picks a tile, for touch screens
     const slop = e.pointerType === 'mouse' ? 6 : 14; // fingers wobble more than a mouse
-    if (down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < slop) pick(e);
+    if (down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < slop) { pick(e); onPick && onPick(grid.hover); } // a click or tap chooses that tile
     down = null;
   });
 }
