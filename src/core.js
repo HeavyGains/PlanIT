@@ -44,8 +44,10 @@ renderer.toneMappingExposure = 0.9;
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2000);
-export const HOME_VIEW = new THREE.Vector3(6, 19, 50);
-export const HOME_TARGET = new THREE.Vector3(0, -0.5, 0);
+// Home looks at the colony from the front. The whole island only fits when you zoom right out.
+export const HOME_TARGET = new THREE.Vector3(0, -0.5, 1);
+export const HOME_VIEW = new THREE.Vector3(10, 21, 46);
+export const WIDE_VIEW = new THREE.Vector3(12, 78, 128);
 camera.position.copy(HOME_VIEW);
 
 export const controls = new OrbitControls(camera, canvas);
@@ -54,8 +56,8 @@ controls.enableDamping = true;
 // Pan slides across the island: right-drag with a mouse, two-finger drag on a tablet.
 controls.enablePan = true;
 controls.screenSpacePanning = false;
-controls.minDistance = 10;
-controls.maxDistance = 95;
+controls.minDistance = 7;
+controls.maxDistance = 190;
 controls.maxPolarAngle = Math.PI * 0.82;
 controls.autoRotate = !reduced;
 controls.autoRotateSpeed = 0.5;

@@ -6,7 +6,7 @@ import { kOf, BOUNDS } from './world/layout.js';
 export const TILE = 1;                 // tile size in world units
 const MIN_I = -BOUNDS.x, MAX_I = BOUNDS.x - 1, MIN_J = -BOUNDS.z, MAX_J = BOUNDS.z - 1;
 export const ORIGIN = { i: MIN_I, j: MIN_J }; // for friendly tile names
-const EDGE = 0.9;                      // tiles must sit this far inside the outline (1 = the rim)
+const EDGE = 0.93;                     // tiles must sit this far inside the outline (1 = the rim)
 
 // Things that take up ground register themselves here while the world is built.
 export const blockers = [];

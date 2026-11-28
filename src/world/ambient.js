@@ -4,10 +4,10 @@ import { scene, rand, rr } from '../core.js';
 import { ice, iceBright } from './materials.js';
 
 export const shards = [];
-for (let i = 0; i < 22; i++) {
-  const m = new THREE.Mesh(new THREE.OctahedronGeometry(rr(0.5, 1.5), 0), i % 3 ? ice : iceBright);
-  const a = rand() * Math.PI * 2, r = rr(19, 32);
-  m.position.set(Math.cos(a) * r * 1.2, rr(-18, -5), Math.sin(a) * r);
+for (let i = 0; i < 40; i++) {
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(rr(0.7, 2.6), 0), i % 3 ? ice : iceBright);
+  const a = rand() * Math.PI * 2, r = rr(44, 66);
+  m.position.set(Math.cos(a) * r * 1.2, rr(-30, -6), Math.sin(a) * r);
   m.userData.b = { y: m.position.y, s: rr(0.3, 0.8), o: rand() * 6 };
   scene.add(m); shards.push(m);
 }

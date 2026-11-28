@@ -3,18 +3,23 @@ import * as THREE from 'three';
 import { rand, rr } from '../core.js';
 import { island, paintSnow } from './island.js';
 import { snowP, metal, darkMetal, paintedMetal, amberGlow, deck, composite, cargo, cargoPale, soil } from './materials.js';
-import { rim } from './layout.js';
+import { BASE, CAVE } from './layout.js';
 import { crystals } from './scenery.js';
 import { block } from '../grid.js';
 
 export const base = new THREE.Group();
-base.position.set(-1.5, 0, -1.2);
+// The habitat was modelled at half size; doubling it makes the dome about 11 m across, a proper home for 1.2 m astronauts.
+const HAB = 2;
+base.position.set(BASE.x, 0, BASE.z);
+base.scale.setScalar(HAB);
+// turn a spot given in the habitat's own (half-size) measurements into a spot on the island
+const hab = (x, z) => [BASE.x + x * HAB, BASE.z + z * HAB];
 island.add(base);
-block(-1.5, -1.2, 3.25);   // dome
-block(0.1, 1.1, 1.5);      // entry tunnel
-block(0.65, 2.6, 0.7);     // tunnel steps
-block(-5.1, -0.4, 1.15);   // storage tank
-block(-1.5, 2.2, 0.55);    // crate
+block(BASE.x, BASE.z, 6.5);            // dome
+block(...hab(1.89, 2.71), 1.9);        // entry tunnel
+block(...hab(2.25, 3.7), 1.2);         // tunnel steps
+block(...hab(-3.6, 0.8), 2.3);         // storage tank
+block(...hab(0, 3.4), 0.8);            // cargo case
 {
   const DR = 2.8;
   // --- clear glass shell: faint cool tint, bright rim, lets the warm room show through
@@ -82,8 +87,8 @@ block(-1.5, 2.2, 0.55);    // crate
 
   // --- the room inside
   const room = new THREE.Group(); room.position.y = 0.45; base.add(room);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(DR * 0.92, 32), deck);
-  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.02; room.add(floor);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(DR * 0.92, 40), deck);
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.47; base.add(floor);
   const leaf = new THREE.MeshStandardMaterial({ color: 0x6fd86a, emissive: 0x2e7a1e, emissiveIntensity: 0.35, flatShading: true });
   const stem = new THREE.MeshStandardMaterial({ color: 0x4fae58, roughness: 0.7, flatShading: true });
   // planter beds in a ring
@@ -110,9 +115,12 @@ block(-1.5, 2.2, 0.55);    // crate
   room.children.at(-1).position.y = 0.6;
   const lampCord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.8, 4), darkMetal); lampCord.position.set(0.7, 1.9, 0.5); room.add(lampCord);
   const lampShade = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), amberGlow); lampShade.position.set(0.7, 1.45, 0.5); room.add(lampShade);
-  const warm = new THREE.PointLight(0xffa64d, 22, 9, 2);
+  // furniture stays human-sized: shrink the room set, then place two of them as separate living areas
+  room.scale.setScalar(0.7); room.position.x = -1.05;
+  const room2 = room.clone(); room2.rotation.y = Math.PI; room2.position.x = 1.05; base.add(room2);
+  const warm = new THREE.PointLight(0xffa64d, 80, 20, 2);
   warm.position.set(0.2, 1.3, 0.2); base.add(warm);
-  const spill = new THREE.PointLight(0xffb066, 5, 7, 2);
+  const spill = new THREE.PointLight(0xffb066, 18, 15, 2);
   spill.position.set(0, 1.0, 3.0); base.add(spill);
 
   // entry tunnel facing camera side (+z)
@@ -123,7 +131,8 @@ block(-1.5, 2.2, 0.55);    // crate
   const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.4), amberGlow); door.position.set(0, 0.75, 1.01);
   tb.castShadow = tr.castShadow = true;
   tunnel.add(tb, tr, door);
-  tunnel.position.set(1.6, 0, 2.3);
+  tunnel.position.set(1.89, 0, 2.71);
+  tunnel.scale.setScalar(0.6); // keeps the airlock door astronaut-sized (about 1.1 wide, 1.7 tall)
   tunnel.rotation.y = 0.35;
   base.add(tunnel);
   for (let s = 0; s < 3; s++) {
@@ -157,7 +166,7 @@ block(-1.5, 2.2, 0.55);    // crate
 
   // crate
   const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.7), cargoPale);
-  crate.position.set(0.0, 0.35, 3.4); crate.castShadow = true; base.add(crate);
+  crate.scale.setScalar(0.55); crate.position.set(0.0, 0.2, 3.4); crate.castShadow = true; base.add(crate);
 }
 
 // lamps
@@ -165,10 +174,11 @@ function lamp(x, z) {
   const g = new THREE.Group();
   const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.2, 6), metal); p.position.y = 0.6;
   const b = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), amberGlow); b.position.y = 1.3;
-  g.add(p, b); g.position.set(x, 0, z); island.add(g);
-  block(x, z, 0.25);
+  g.add(p, b); g.position.set(x, 0, z); g.scale.set(1.1, 1.45, 1.1); island.add(g);
+  block(x, z, 0.3);
 }
-lamp(-5.5, 0.2); lamp(-1.8, 3.3); lamp(1.6, 3.8); lamp(3.2, 0.8);
+// lamps line the path from the airlock to the road, with a couple by the tank and greenhouse
+lamp(-0.4, 6.4); lamp(3.2, 5.9); lamp(-0.1, 8.7); lamp(3.6, 8.3); lamp(-9.2, 4.2); lamp(8.2, 0.2);
 
 // solar panels
 {
@@ -186,8 +196,8 @@ lamp(-5.5, 0.2); lamp(-1.8, 3.3); lamp(1.6, 3.8); lamp(3.2, 0.8);
     const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.7), [metal, metal, panelMat, metal, metal, metal]);
     panel.position.y = 1.1; panel.rotation.x = 0.55; panel.castShadow = true;
     g.add(post, panel);
-    g.position.set(4.0 + i * 2.8, 0, -3.0 - i * 0.3);
-    block(g.position.x, g.position.z, 1.3);
+    g.position.set(8.5 + i * 4.4, 0, -7.0 - i * 0.4); g.scale.setScalar(1.6);
+    block(g.position.x, g.position.z, 2.2);
     g.rotation.y = -0.15;
     island.add(g);
   }
@@ -206,8 +216,8 @@ lamp(-5.5, 0.2); lamp(-1.8, 3.3); lamp(1.6, 3.8); lamp(3.2, 0.8);
     const s = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 5), new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.5, flatShading: true }));
     s.position.set(-1.1 + i * 0.44, 0.62, (i % 2) * 0.4 - 0.2); g.add(s);
   }
-  g.position.set(4.8, 0, 1.6); g.rotation.y = -0.2;
-  block(4.1, 1.45, 0.9); block(5.5, 1.75, 0.9);
+  g.position.set(10.5, 0, 3.2); g.rotation.y = -0.2; g.scale.setScalar(1.7);
+  block(9.3, 2.95, 1.6); block(11.7, 3.45, 1.6);
   island.add(g);
 }
 
@@ -223,10 +233,48 @@ lamp(-5.5, 0.2); lamp(-1.8, 3.3); lamp(1.6, 3.8); lamp(3.2, 0.8);
   mound.scale.set(1.3, 0.7, 0.9); mound.position.set(0, 0.6, -1.9);
   g.add(arch, back, mound);
   const L = new THREE.PointLight(0xa66bff, 8, 6, 2); L.position.set(0, 0.8, 0.5); g.add(L);
-  g.position.copy(rim(-0.15, 0.82)); g.rotation.y = 1.25;
+  g.position.copy(CAVE); g.rotation.y = 1.25; g.scale.setScalar(1.5);
   g.updateMatrix();
-  block(g.position.x, g.position.z, 2.5);
-  { const back = new THREE.Vector3(0, 0, -1.9).applyMatrix4(g.matrix); block(back.x, back.z, 2.2); }
+  block(g.position.x, g.position.z, 3.8);
+  { const back = new THREE.Vector3(0, 0, -1.9).applyMatrix4(g.matrix); block(back.x, back.z, 3.3); }
   island.add(g);
-  crystals(g.position.x - 0.4, g.position.z + 1.6, 0xff6ad5, 0.6, false, 1);
+  crystals(g.position.x - 0.8, g.position.z + 4.6, 0xff6ad5, 0.9, false);
+}
+
+// ---------- astronauts ----------
+// Chibi colonists in cream suits with orange trim and bubble helmets. About 1.25 tall:
+// they set the scale for everything else (doors, rover, dome).
+{
+  const suit = new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.7 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xf08a3c, roughness: 0.6 });
+  const visor = new THREE.MeshStandardMaterial({ color: 0x18233c, roughness: 0.2, emissive: 0x1d6f8f, emissiveIntensity: 0.5 });
+  const bubble = new THREE.MeshStandardMaterial({ color: 0xcfeeff, roughness: 0.05, transparent: true, opacity: 0.28 });
+  const cyan = new THREE.MeshStandardMaterial({ color: 0x7fe8ff, emissive: 0x3fd8ff, emissiveIntensity: 1.6 });
+  const part = (g, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  function astronaut(x, z, facing, wave = false) {
+    const g = new THREE.Group();
+    for (const sx of [-0.11, 0.11]) {
+      part(g, new THREE.CapsuleGeometry(0.085, 0.16, 3, 8), suit, sx, 0.24, 0);          // legs
+      part(g, new THREE.BoxGeometry(0.19, 0.1, 0.26), trim, sx, 0.05, 0.03);               // boots
+    }
+    part(g, new THREE.CapsuleGeometry(0.21, 0.2, 4, 10), suit, 0, 0.58, 0);               // body
+    part(g, new THREE.TorusGeometry(0.2, 0.035, 6, 16), trim, 0, 0.44, 0).rotation.x = Math.PI / 2; // belt
+    part(g, new THREE.BoxGeometry(0.3, 0.36, 0.16), suit, 0, 0.62, -0.22);                 // life-support pack
+    part(g, new THREE.BoxGeometry(0.1, 0.06, 0.03), cyan, 0, 0.66, 0.205);                 // chest light
+    part(g, new THREE.BoxGeometry(0.06, 0.1, 0.03), cyan, 0, 0.72, -0.305);                // pack light
+    const armL = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, -0.27, 0.6, 0); armL.rotation.z = -0.35;
+    const armR = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, 0.27, wave ? 0.82 : 0.6, 0); armR.rotation.z = wave ? 2.5 : 0.35;
+    if (wave) armR.position.x = 0.31;
+    part(g, new THREE.TorusGeometry(0.2, 0.04, 6, 16), trim, 0, 0.84, 0).rotation.x = Math.PI / 2; // collar ring
+    part(g, new THREE.SphereGeometry(0.24, 16, 12), visor, 0, 1.02, 0.01);                 // dark visor inside the helmet
+    for (const sx of [-0.08, 0.08]) part(g, new THREE.SphereGeometry(0.035, 8, 6), cyan, sx, 1.04, 0.235); // friendly glowing eyes
+    const dome = part(g, new THREE.SphereGeometry(0.31, 20, 14), bubble, 0, 1.02, 0); dome.castShadow = false; dome.renderOrder = 2;
+    g.position.set(x, 0, z); g.rotation.y = facing;
+    island.add(g);
+    block(x, z, 0.4);
+    return g;
+  }
+  astronaut(1.9, 6.9, 0.35, true);     // waving by the airlock path
+  astronaut(8.0, 5.6, 2.2);            // checking the greenhouse
+  astronaut(-8.6, 3.0, -2.4);          // by the storage tank
 }
