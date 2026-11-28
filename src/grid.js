@@ -25,7 +25,13 @@ function buildTiles() {
       const dx = b.x - Math.max(x0, Math.min(b.x, x1)), dz = b.z - Math.max(z0, Math.min(b.z, z1));
       return dx * dx + dz * dz < b.radius * b.radius;
     });
-    const t = { i, j, x: x0 + TILE / 2, z: z0 + TILE / 2, open: !taken };
+    // walkers may use the road and the buddy's own parking spot, but nothing else that is taken
+    const solid = blockers.some(b => {
+      if (b.kind === 'road' || b.kind === 'buddy') return false;
+      const dx = b.x - Math.max(x0, Math.min(b.x, x1)), dz = b.z - Math.max(z0, Math.min(b.z, z1));
+      return dx * dx + dz * dz < b.radius * b.radius;
+    });
+    const t = { i, j, x: x0 + TILE / 2, z: z0 + TILE / 2, open: !taken, walk: !solid };
     grid.tiles.push(t); grid.byKey.set(key(i, j), t);
   }
 }

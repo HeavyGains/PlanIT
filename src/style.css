@@ -41,3 +41,30 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   .bar { gap: 10px; }
   .bar button { min-height: 46px; padding: 10px 18px; font-size: 0.95rem; }
 }
+
+/* Scout: the main action button, bottom right, with the found-spots counter above it */
+.scout {
+  position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none;
+}
+.scout span {
+  font: 600 0.8rem var(--font-body); color: var(--ink); background: var(--glass); border: 1px solid var(--edge);
+  border-radius: 999px; padding: 5px 12px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.scout button {
+  pointer-events: auto; font: 600 1.15rem var(--font-display); letter-spacing: 0.03em; color: #10202c;
+  background: linear-gradient(180deg, #8ff3ff, #41c9ee); border: 2px solid #d9fbff; border-radius: 18px;
+  min-width: 132px; min-height: 58px; padding: 10px 22px; cursor: pointer; box-shadow: 0 6px 22px rgba(60, 210, 255, 0.45);
+}
+.scout button:hover:not(:disabled) { filter: brightness(1.08); }
+.scout button:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+.scout button:disabled { background: var(--glass); color: var(--ink-dim); border-color: var(--edge); box-shadow: none; cursor: default; }
+/* a short message near the top when something happens */
+#toast[hidden] { display: none; }
+#toast {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 50%; transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 32px)); text-align: center;
+  font: 600 0.95rem var(--font-body); color: var(--ink); background: rgba(10, 30, 45, 0.78); border: 1px solid var(--edge);
+  border-radius: 14px; padding: 10px 16px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+@media (max-width: 640px) { #toast { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); } }

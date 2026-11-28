@@ -14,7 +14,8 @@ import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { rover, wheels, roverParts } from './world/rover.js';
-import { updateBuddy } from './world/buddy.js';
+import { buddy, updateBuddy, scout, startScout, canScout } from './world/buddy.js';
+import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
 import { shards, sparkles } from './world/ambient.js';
 import { roadAt, ROAD_LENGTH, kOf } from './world/layout.js';
 import { grid, initGrid, setGridShown, updateGrid, ORIGIN, blockers } from './grid.js';
@@ -32,7 +33,8 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = w < h ? 58 : 42;
   camera.updateProjectionMatrix();
-  setSprayScale(h * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
+  const pixelsPerUnit = h * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  setSprayScale(pixelsPerUnit); setSteamScale(pixelsPerUnit);
 }
 addEventListener('resize', resize); resize();
 
@@ -42,7 +44,12 @@ const hint = document.getElementById('hint'), hintText = hint.textContent;
 const colName = i => { const n = i - ORIGIN.i; return (n >= 26 ? String.fromCharCode(64 + Math.floor(n / 26)) : '') + String.fromCharCode(65 + n % 26); };
 initGrid({
   island, camera, canvas,
-  onHover: t => { hint.textContent = t ? `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}` : hintText; },
+  onHover: t => {
+    if (!t) { hint.textContent = hintText; return; }
+    // tapping a found resource spot says what it is and what it gives
+    const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
+    hint.textContent = spot ? `${KINDS[spot.kind].name} · gives ${KINDS[spot.kind].gives}` : `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}`;
+  },
 });
 
 // ---------- buttons ----------
@@ -54,9 +61,34 @@ spinBtn.onclick = () => { controls.autoRotate = !controls.autoRotate; syncSpin()
 canvas.addEventListener('pointerdown', () => { if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); } });
 const gridBtn = document.getElementById('grid');
 gridBtn.onclick = () => { setGridShown(!grid.shown); gridBtn.textContent = grid.shown ? 'Hide grid' : 'Show grid'; gridBtn.setAttribute('aria-pressed', grid.shown); };
+// ---------- scouting ----------
+const scoutBtn = document.getElementById('scout'), foundLabel = document.getElementById('found'), toast = document.getElementById('toast');
+let toastTimer = 0, follow = false;
+function say(text, seconds = 6) { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, seconds * 1000); }
+function syncScout() {
+  foundLabel.textContent = `Spots found: ${foundCount()} of ${spots.length}`;
+  scoutBtn.disabled = !canScout();
+  scoutBtn.textContent = scout.state === 'idle' ? (spots.some(s => !s.found) ? 'Scout' : 'All found!') : scout.state === 'scan' ? 'Scanning…' : scout.state === 'out' ? 'Scouting…' : 'Coming home…';
+}
+scout.onChange = state => {
+  syncScout();
+  if (state === 'out') say('Your buddy is off to explore. Watch it go!', 5);
+  if (state === 'scan') say('Scanning under the snow…', 4);
+  if (state === 'back') {
+    const names = scout.lastFound.map(s => KINDS[s.kind].name);
+    const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
+    say(`Found ${names.length} ${names.length === 1 ? 'spot' : 'spots'}: ${list}!`, 8);
+  }
+  if (state === 'idle') follow = false;
+};
+scoutBtn.onclick = () => { if (startScout()) { follow = true; if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); } } };
+// the camera follows the buddy on its trip, until you take over by dragging
+canvas.addEventListener('pointerdown', () => { follow = false; });
+syncScout();
+
 let tween = null;
 // camera moves always return to looking at the middle of the island
-function flyTo(pos) { tween = { from: camera.position.clone(), to: pos, targetFrom: controls.target.clone(), t: 0 }; }
+function flyTo(pos) { follow = false; tween = { from: camera.position.clone(), to: pos, targetFrom: controls.target.clone(), t: 0 }; }
 document.getElementById('under').onclick = () => flyTo(new THREE.Vector3(70, -62, 84));
 document.getElementById('wide').onclick = () => flyTo(WIDE_VIEW.clone());
 document.getElementById('front').onclick = () => flyTo(HOME_VIEW.clone());
@@ -65,6 +97,7 @@ document.getElementById('front').onclick = () => flyTo(HOME_VIEW.clone());
 const clock = new THREE.Clock();
 const flagPos = base.userData.flag.geometry.attributes.position;
 const flagX = Float32Array.from({ length: flagPos.count }, (_, i) => flagPos.getX(i));
+let roverU = 0.02, roverPace = 1; // where the rover is on its loop (0..1) and how fast it is going (0..1)
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   const m = reduced ? 0 : 1;
@@ -77,17 +110,25 @@ function tick() {
   // flag wave
   for (let i = 0; i < flagPos.count; i++) { const x = flagX[i] + 0.7; flagPos.setZ(i, Math.sin(x * 4 - t * 4 * m) * 0.12 * x); }
   flagPos.needsUpdate = true;
-  // rover tours the island on its road at a steady pace
+  // rover tours the island on its road at a steady pace, and waits politely if the buddy is close ahead
   const ROVER_SPEED = 3.2; // metres per second
-  const rp = roadAt(0.02 + t * m * ROVER_SPEED / ROAD_LENGTH);
+  const gap = Math.hypot(buddy.position.x - rover.position.x, buddy.position.z - rover.position.z);
+  roverPace += ((gap < 5 && scout.state !== 'idle' ? 0 : 1) - roverPace) * Math.min(1, dt * 3);
+  roverU += dt * m * roverPace * ROVER_SPEED / ROAD_LENGTH;
+  const rp = roadAt(roverU);
   rover.position.set(rp.x, 0, rp.z);
   rover.rotation.y = Math.atan2(-rp.dz, rp.dx);
-  for (const w of wheels) w.rotation.z -= ROVER_SPEED / 0.45 * dt * m; // wheels turn to match the ground speed
-  roverParts.body.position.y = Math.abs(Math.sin(t * 7 * m)) * 0.04;
+  for (const w of wheels) w.rotation.z -= ROVER_SPEED * roverPace / 0.45 * dt * m; // wheels turn to match the ground speed
+  roverParts.body.position.y = Math.abs(Math.sin(t * 7 * m)) * 0.04 * roverPace;
   roverParts.body.rotation.z = Math.sin(t * 3.1 * m) * 0.015;
   // the drifting flakes stay around whatever you are looking at
   sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
-  updateBuddy(t * m);
+  updateBuddy(t, dt * m);
+  updateResources(t * m, dt);
+  if (follow) { // glide the view along with the buddy
+    const k = Math.min(1, dt * 2.5), dx = (buddy.position.x - controls.target.x) * k, dz = (buddy.position.z - controls.target.z) * k;
+    controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz;
+  }
   updateGrid(t);
 
   if (tween) {
@@ -111,4 +152,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers }; // handy for testing from the browser console
+window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScout }; // handy for testing from the browser console
