@@ -16,8 +16,6 @@ base.scale.setScalar(HAB);
 const hab = (x, z) => [BASE.x + x * HAB, BASE.z + z * HAB];
 island.add(base);
 block(BASE.x, BASE.z, 6.5);            // dome
-block(...hab(1.97, 2.83), 2.5);        // entry tunnel
-block(...hab(2.5, 4.3), 1.5);          // tunnel steps
 block(...hab(-3.6, 0.8), 2.3);         // storage tank
 block(...hab(0, 3.4), 0.8);            // cargo case
 {
@@ -123,24 +121,6 @@ block(...hab(0, 3.4), 0.8);            // cargo case
   const spill = new THREE.PointLight(0xffb066, 18, 15, 2);
   spill.position.set(0, 1.0, 3.0); base.add(spill);
 
-  // entry tunnel facing camera side (+z)
-  const tunnel = new THREE.Group();
-  const tb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.0, 2.0), metal); tb.position.y = 0.5;
-  const tr = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.0, 16, 1, false, -Math.PI / 2, Math.PI), metal);
-  tr.rotation.x = Math.PI / 2; tr.position.y = 1.0;
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.4), amberGlow); door.position.set(0, 0.75, 1.01);
-  tb.castShadow = tr.castShadow = true;
-  tunnel.add(tb, tr, door);
-  tunnel.position.set(1.97, 0, 2.83);
-  tunnel.scale.setScalar(0.85); // airlock door is about 1.5 wide and 2.4 tall: room for an astronaut in a bubble helmet, with space to spare
-  tunnel.rotation.y = 0.35;
-  base.add(tunnel);
-  for (let s = 0; s < 3; s++) {
-    const st = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, 0.35), composite); // pale moulded steps
-    st.position.set(0, 0.09 + s * 0.0, 1.2 + s * 0.35); st.position.y = 0.3 - s * 0.12;
-    tunnel.add(st);
-  }
-
   // storage tank
   const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.0, 20), paintedMetal);
   tank.position.set(-3.6, 1.0, 0.8); tank.castShadow = true; base.add(tank);
@@ -177,8 +157,8 @@ function lamp(x, z) {
   g.add(p, b); g.position.set(x, 0, z); g.scale.set(1.1, 1.45, 1.1); island.add(g);
   block(x, z, 0.3);
 }
-// lamps line the path from the airlock to the road, with a couple by the tank and greenhouse
-lamp(-0.7, 7.3); lamp(4.5, 6.6); lamp(0.1, 9.4); lamp(4.8, 8.9); lamp(-9.2, 4.2); lamp(8.2, 0.2);
+// lamps by the tank and greenhouse (the airlock adds its own pair)
+lamp(-9.2, 4.2); lamp(8.2, 0.2);
 
 // solar panels
 {
@@ -251,6 +231,70 @@ lamp(-0.7, 7.3); lamp(4.5, 6.6); lamp(0.1, 9.4); lamp(4.8, 8.9); lamp(-9.2, 4.2)
   crystals(g.position.x - 0.8, g.position.z + 4.6, 0xff6ad5, 0.9, false);
 }
 
+// ---------- airlock ----------
+// A proper room between the dome and the outside: 3.6 m wide, 5 m long and 3.4 m tall,
+// with a pair of sliding metal doors (1.6 m x 2.2 m), portholes, a ramp and a status light.
+// Built in real metres (not inside the doubled habitat group) so its sizes are exactly what they say.
+const AIRLOCK = (() => {
+  const dir = new THREE.Vector2(0.571, 0.821);                 // which way it points out from the dome
+  const at = d => [BASE.x + dir.x * d, BASE.z + dir.y * d];    // a spot d metres out from the dome's centre
+  return { dir, at, angle: Math.atan2(dir.x, dir.y), centre: at(7.6), greet: at(13.2) };
+})();
+{
+  const g = new THREE.Group();
+  const W = 3.6, L = 5, WALL = 1.6, ROOF = W / 2, END = L / 2; // local: +z points outward, y up
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x8fa3c8, roughness: 0.4, metalness: 0.45 });
+  const glassDark = new THREE.MeshStandardMaterial({ color: 0x24344f, roughness: 0.1, metalness: 0.3, emissive: 0xffb469, emissiveIntensity: 0.22 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0xf08a3c, roughness: 0.6 });
+  const statusLight = new THREE.MeshStandardMaterial({ color: 0x7dffb0, emissive: 0x35e88a, emissiveIntensity: 1.4 });
+  const add = (geo, mat, x, y, z, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; g.add(m); return m; };
+
+  // shell: straight walls with an arched roof, on a dark skirt
+  add(new THREE.BoxGeometry(W, WALL, L), paintedMetal, 0, WALL / 2, 0).receiveShadow = true;
+  add(new THREE.CylinderGeometry(ROOF, ROOF, L, 24, 1, false, Math.PI / 2, Math.PI), paintedMetal, 0, WALL, 0).rotation.x = Math.PI / 2; // arched roof
+  add(new THREE.BoxGeometry(W + 0.24, 0.28, L + 0.1), darkMetal, 0, 0.14, 0);
+  for (const z of [-1.6, 0, 1.6]) { // structural ribs over the roof and down the walls
+    add(new THREE.TorusGeometry(ROOF + 0.03, 0.075, 6, 20, Math.PI), darkMetal, 0, WALL, z);
+    for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.15, WALL, 0.15), darkMetal, sx * (W / 2 + 0.03), WALL / 2, z);
+  }
+  for (const sx of [-1, 1]) for (const z of [-0.8, 0.8]) { // side portholes with a faint warm light from inside
+    add(new THREE.TorusGeometry(0.3, 0.06, 6, 16), darkMetal, sx * (W / 2 + 0.02), 1.15, z).rotation.y = Math.PI / 2;
+    add(new THREE.CircleGeometry(0.3, 16), glassDark, sx * (W / 2 + 0.012), 1.15, z, false).rotation.y = sx * Math.PI / 2;
+  }
+
+  // outer face: door frame, two sliding door panels with small windows, orange header, status light, keypad
+  const F = END + 0.01, DW = 1.6, DH = 2.2, SILL = 0.28;
+  add(new THREE.BoxGeometry(0.2, DH + 0.2, 0.16), darkMetal, -(DW / 2 + 0.1), SILL + DH / 2, F);
+  add(new THREE.BoxGeometry(0.2, DH + 0.2, 0.16), darkMetal, DW / 2 + 0.1, SILL + DH / 2, F);
+  add(new THREE.BoxGeometry(DW + 0.4, 0.2, 0.16), darkMetal, 0, SILL + DH + 0.1, F);
+  add(new THREE.BoxGeometry(DW + 0.4, 0.12, 0.17), trim, 0, SILL + DH + 0.26, F);
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(DW / 2 - 0.015, DH, 0.08), doorMat, sx * DW / 4, SILL + DH / 2, F);   // door panel
+    add(new THREE.BoxGeometry(DW / 2 - 0.2, 0.06, 0.1), darkMetal, sx * DW / 4, SILL + 0.75, F);    // handle rail
+    add(new THREE.TorusGeometry(0.17, 0.035, 6, 14), darkMetal, sx * DW / 4, SILL + 1.6, F + 0.045);
+    add(new THREE.CircleGeometry(0.17, 14), glassDark, sx * DW / 4, SILL + 1.6, F + 0.046, false);  // door window
+  }
+  add(new THREE.BoxGeometry(0.03, DH, 0.09), darkMetal, 0, SILL + DH / 2, F);                       // seam where the doors meet
+  add(new THREE.BoxGeometry(0.5, 0.09, 0.05), statusLight, 0, SILL + DH + 0.48, F + 0.02, false);   // green = safe to enter
+  add(new THREE.BoxGeometry(0.26, 0.38, 0.06), darkMetal, DW / 2 + 0.5, SILL + 1.25, F);            // keypad
+  add(new THREE.BoxGeometry(0.14, 0.1, 0.07), statusLight, DW / 2 + 0.5, SILL + 1.33, F, false);
+
+  // ramp down to the snow, with low side rails
+  const RL = 1.9, tilt = Math.atan2(SILL, RL);
+  const ramp = add(new THREE.BoxGeometry(DW + 0.5, 0.1, Math.hypot(RL, SILL)), metal, 0, SILL / 2 - 0.02, END + RL / 2); ramp.rotation.x = tilt; ramp.receiveShadow = true;
+  for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.14, Math.hypot(RL, SILL)), trim, sx * (DW / 2 + 0.25), SILL / 2 + 0.08, END + RL / 2).rotation.x = tilt;
+
+  g.position.set(AIRLOCK.centre[0], 0, AIRLOCK.centre[1]);
+  g.rotation.y = AIRLOCK.angle;
+  island.add(g);
+  block(...AIRLOCK.centre, 3.0);
+  block(...AIRLOCK.at(11.1), 1.4); // ramp
+  // a lamp each side of the ramp's foot
+  const foot = AIRLOCK.at(12.1), side = [AIRLOCK.dir.y * 1.9, -AIRLOCK.dir.x * 1.9];
+  lamp(foot[0] + side[0], foot[1] + side[1]); lamp(foot[0] - side[0], foot[1] - side[1]);
+}
+
+
 // ---------- astronauts ----------
 // Chibi colonists in cream suits with orange trim and clear bubble helmets, with a human face inside. About 1.3 tall:
 // they set the scale for everything else (doors, rover, dome).
@@ -294,7 +338,7 @@ lamp(-0.7, 7.3); lamp(4.5, 6.6); lamp(0.1, 9.4); lamp(4.8, 8.9); lamp(-9.2, 4.2)
     block(x, z, 0.4);
     return g;
   }
-  astronaut(2.7, 8.6, 0.35, { wave: true, skin: 0xf2c9a0, hair: 0x5a3a22 });   // waving at the end of the airlock path
+  astronaut(...AIRLOCK.greet, AIRLOCK.angle, { wave: true, skin: 0xf2c9a0, hair: 0x5a3a22 }); // waving just outside the airlock
   astronaut(8.0, 5.6, 2.2, { skin: 0x9c6a48, hair: 0x231a16 });                // checking the greenhouse
   astronaut(-8.6, 3.0, -2.4, { skin: 0xe9b890, hair: 0xd8a23a });              // by the storage tank
 }
