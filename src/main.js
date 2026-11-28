@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { renderer, scene, camera, controls, canvas, reduced, HOME_VIEW } from './core.js';
+import { renderer, scene, camera, controls, canvas, reduced, HOME_VIEW, HOME_TARGET } from './core.js';
 // World pieces. The order matters: each file takes its turn with the layout random numbers.
 import { auroraMats, planet } from './world/sky.js';
 import './world/lights.js';
@@ -15,8 +15,8 @@ import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { rover, wheels, roverParts } from './world/rover.js';
 import { shards, sparkles } from './world/ambient.js';
-import { ROVER_PATH } from './world/layout.js';
-import { grid, initGrid, setGridShown, updateGrid } from './grid.js';
+import { ROAD, roadPoint, kOf } from './world/layout.js';
+import { grid, initGrid, setGridShown, updateGrid, ORIGIN, blockers } from './grid.js';
 
 // ---------- post processing ----------
 const composer = new EffectComposer(renderer);
@@ -37,10 +37,11 @@ addEventListener('resize', resize); resize();
 
 // ---------- hidden grid ----------
 const hint = document.getElementById('hint'), hintText = hint.textContent;
-const colName = i => String.fromCharCode(65 + ((i + 16) % 26)) + (i + 16 >= 26 ? '2' : '');
+// friendly tile names: a letter (or two) for the column, a number for the row
+const colName = i => { const n = i - ORIGIN.i; return (n >= 26 ? String.fromCharCode(64 + Math.floor(n / 26)) : '') + String.fromCharCode(65 + n % 26); };
 initGrid({
   island, camera, canvas,
-  onHover: t => { hint.textContent = t ? `Tile ${colName(t.i)}${t.j + 14} · ${t.open ? 'open ground' : 'taken'}` : hintText; },
+  onHover: t => { hint.textContent = t ? `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}` : hintText; },
 });
 
 // ---------- buttons ----------
@@ -53,15 +54,16 @@ canvas.addEventListener('pointerdown', () => { if (controls.autoRotate) { contro
 const gridBtn = document.getElementById('grid');
 gridBtn.onclick = () => { setGridShown(!grid.shown); gridBtn.textContent = grid.shown ? 'Hide grid' : 'Show grid'; gridBtn.setAttribute('aria-pressed', grid.shown); };
 let tween = null;
-function flyTo(pos) { tween = { from: camera.position.clone(), to: pos, t: 0 }; }
-document.getElementById('under').onclick = () => flyTo(new THREE.Vector3(18, -16, 22));
+// camera moves always return to looking at the middle of the island
+function flyTo(pos) { tween = { from: camera.position.clone(), to: pos, targetFrom: controls.target.clone(), t: 0 }; }
+document.getElementById('under').onclick = () => flyTo(new THREE.Vector3(30, -27, 36));
 document.getElementById('front').onclick = () => flyTo(HOME_VIEW.clone());
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
 const flagPos = base.userData.flag.geometry.attributes.position;
 const flagX = Float32Array.from({ length: flagPos.count }, (_, i) => flagPos.getX(i));
-function frame() {
+function tick() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   const m = reduced ? 0 : 1;
   for (const am of auroraMats) am.uniforms.uTime.value = t * m;
@@ -73,10 +75,10 @@ function frame() {
   // flag wave
   for (let i = 0; i < flagPos.count; i++) { const x = flagX[i] + 0.7; flagPos.setZ(i, Math.sin(x * 4 - t * 4 * m) * 0.12 * x); }
   flagPos.needsUpdate = true;
-  // rover loop (counter-clockwise oval)
-  const P = ROVER_PATH, rt = t * 0.18 * m + 1.2;
-  const dx = -Math.sin(rt) * P.a, dz = Math.cos(rt) * P.b;
-  rover.position.set(P.cx + Math.cos(rt) * P.a, 0, P.cz + Math.sin(rt) * P.b);
+  // rover drives the ring road
+  const rt = t * 0.085 * m + 1.2, rp = roadPoint(rt);
+  const dx = -Math.sin(rt) * ROAD.a, dz = Math.cos(rt) * ROAD.b;
+  rover.position.set(rp.x, 0, rp.z);
   rover.rotation.y = Math.atan2(-dz, dx);
   for (const w of wheels) w.rotation.z -= 0.06 * m;
   roverParts.body.position.y = Math.abs(Math.sin(t * 7 * m)) * 0.04;
@@ -89,12 +91,20 @@ function frame() {
     tween.t = Math.min(1, tween.t + dt / 1.4);
     const e = tween.t < 0.5 ? 2 * tween.t * tween.t : 1 - Math.pow(-2 * tween.t + 2, 2) / 2;
     camera.position.lerpVectors(tween.from, tween.to, e);
+    controls.target.lerpVectors(tween.targetFrom, HOME_TARGET, e);
     if (tween.t >= 1) tween = null;
   }
   controls.update();
+  // keep the point the camera looks at on the island, at ground level, however far you pan
+  {
+    const tg = controls.target, k = kOf(tg.x, tg.z), f = k > 0.8 ? 0.8 / k : 1;
+    const nx = tg.x * f, nz = tg.z * f;
+    camera.position.x += nx - tg.x; camera.position.z += nz - tg.z; camera.position.y += HOME_TARGET.y - tg.y;
+    tg.set(nx, HOME_TARGET.y, nz);
+  }
   composer.render();
-  requestAnimationFrame(frame);
 }
+function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island };
+window.__planit = { grid, camera, controls, island, tick, blockers }; // handy for testing from the browser console

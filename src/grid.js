@@ -1,15 +1,16 @@
 // The hidden building grid. The island looks organic, but the game rules run on square tiles.
 // Each tile is "open" (you could build there) or "taken" (something already stands on it).
 import * as THREE from 'three';
-import { kOf } from './world/layout.js';
+import { kOf, BOUNDS } from './world/layout.js';
 
 export const TILE = 1;                 // tile size in world units
-const MIN_I = -16, MAX_I = 15, MIN_J = -13, MAX_J = 12;
+const MIN_I = -BOUNDS.x, MAX_I = BOUNDS.x - 1, MIN_J = -BOUNDS.z, MAX_J = BOUNDS.z - 1;
+export const ORIGIN = { i: MIN_I, j: MIN_J }; // for friendly tile names
 const EDGE = 0.9;                      // tiles must sit this far inside the outline (1 = the rim)
 
 // Things that take up ground register themselves here while the world is built.
-const blockers = [];
-export function block(x, z, radius) { blockers.push({ x, z, radius }); }
+export const blockers = [];
+export function block(x, z, radius, kind = 'object') { blockers.push({ x, z, radius, kind }); }
 
 export const grid = { tiles: [], byKey: new Map(), hover: null, shown: false };
 const key = (i, j) => i + ',' + j;

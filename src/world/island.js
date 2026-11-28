@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { scene, rand, rr, drand, drr, noise2, noise3 } from '../core.js';
 import { snow, snowP, snowSideP, iceP, iceBright, paint } from './materials.js';
-import { RX, R, rim, kOf, FALLS, angleGap, waterDistance, roverPathDistance, ROVER_PATH } from './layout.js';
+import { RX, R, rim, kOf, FALLS, angleGap, waterDistance, roadDistance, ROAD, BOUNDS } from './layout.js';
 
 // Everything that bobs together lives in `island`. Its y = 0 is the snow surface.
 export const island = new THREE.Group();
@@ -34,7 +34,7 @@ function slab(k, depth, y, mats, warm) {
   const sh = new THREE.Shape();
   const N = 72;
   for (let i = 0; i <= N; i++) {
-    const a = i / N * Math.PI * 2, r = R(a) * k * (1 + (rand() - 0.5) * 0.03);
+    const a = i / N * Math.PI * 2, r = R(a) * k * (1 + (rand() - 0.5) * 0.018);
     const x = Math.cos(a) * r * RX, z = Math.sin(a) * r;
     i ? sh.lineTo(x, z) : sh.moveTo(x, z);
   }
@@ -49,21 +49,21 @@ function slab(k, depth, y, mats, warm) {
 }
 // stepped ledges: snow cap, then icy cliff tiers
 slab(1.0, 1.4, 0, [snowP, snowSideP], 1);
-slab(1.06, 1.6, -1.4, [snowSideP, snowSideP], 0.5);
+slab(1.03, 1.6, -1.4, [snowSideP, snowSideP], 0.5);
 slab(0.98, 1.8, -3.0, [iceP, iceP], 0);
 
 // ---------- snow surface ----------
 // A faceted blanket with gentle drifts, soft blue and lilac patches, packed rover ruts and wet ice by the meltwater.
 {
-  const CELL = 0.55, EDGE = 0.975, pos = [], col = [];
-  const x0 = -15, z0 = -13, nx = Math.ceil(30 / CELL), nz = Math.ceil(26 / CELL);
+  const CELL = 0.7, EDGE = 0.975, pos = [], col = [];
+  const x0 = -BOUNDS.x, z0 = -BOUNDS.z, nx = Math.ceil(BOUNDS.x * 2 / CELL), nz = Math.ceil(BOUNDS.z * 2 / CELL);
   const verts = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-    let x = x0 + i * CELL + drr(-0.17, 0.17), z = z0 + j * CELL + drr(-0.17, 0.17);
+    let x = x0 + i * CELL + drr(-0.22, 0.22), z = z0 + j * CELL + drr(-0.22, 0.22);
     const k = kOf(x, z), out = k > EDGE;
     if (out) { x *= EDGE / k; z *= EDGE / k; }
     // drifts fade out near the rim, the water and the rover loop so nothing floats or sinks there
-    const calm = Math.min(1, Math.max(0, (EDGE - Math.min(k, EDGE)) * 6), Math.max(0, waterDistance(x, z) / 1.2), Math.max(0.25, roverPathDistance(x, z) / 1.6));
+    const calm = Math.min(1, Math.max(0, (EDGE - Math.min(k, EDGE)) * 6), Math.max(0, waterDistance(x, z) / 1.2), Math.max(0.2, roadDistance(x, z) / 1.8));
     const h = out ? 0 : 0.012 + 0.05 * calm * noise2(x * 0.55 + 9, z * 0.55);
     verts.push({ x, z, h, out });
   }
@@ -76,8 +76,9 @@ slab(0.98, 1.8, -3.0, [iceP, iceP], 0);
     c.setRGB(0.93 + 0.11 * patch, 0.97 + 0.02 * patch, 1.07 - 0.05 * patch);
     c.multiplyScalar(0.95 + 0.1 * fine + drr(-0.025, 0.025));
     if (drand() < 0.035) c.multiplyScalar(1.1); // sparkle
-    const rut = Math.abs(roverPathDistance(cx, cz) - ROVER_PATH.wheelHalf);
-    if (rut < 0.24) c.multiply(new THREE.Color(0.74, 0.82, 0.98)); // packed snow in the wheel ruts
+    const road = roadDistance(cx, cz), rut = Math.abs(road - ROAD.wheelHalf);
+    if (road < ROAD.halfWidth) c.multiply(new THREE.Color(0.93, 0.95, 1.0)); // flattened, slightly bluer road bed
+    if (rut < 0.27) c.multiply(new THREE.Color(0.74, 0.82, 0.98)); // packed snow in the wheel ruts
     const wet = waterDistance(cx, cz);
     if (wet < 0.9) c.lerp(new THREE.Color(0.6, 0.9, 1.12), THREE.MathUtils.clamp(1 - wet / 0.9, 0, 1) * 0.8);
     for (const v of [a, b, d]) { pos.push(v.x, v.h, v.z); col.push(c.r, c.g, c.b); }
@@ -106,10 +107,10 @@ export const paintSnow = geo => paint(geo, lumpShade(drand() * 50));
 export const snowLump = (radius, detail = 0) => paintSnow(new THREE.DodecahedronGeometry(radius, detail));
 
 // snow boulders along the rim to break the edge (they leave a notch where each stream pours over)
-for (let i = 0; i < 46; i++) {
-  const a = i / 46 * Math.PI * 2 + rr(-0.05, 0.05);
+for (let i = 0; i < 78; i++) {
+  const a = i / 78 * Math.PI * 2 + rr(-0.03, 0.03);
   const p = rim(a, rr(0.9, 1.0), 0.1);
-  const s = rr(0.5, 1.2);
+  const s = rr(0.55, 1.4);
   const sy = rr(0.45, 0.75), ry = rand() * 6;
   if (nearFall(a, 0.75)) continue;
   const b = new THREE.Mesh(snowLump(s), snowP);
@@ -118,9 +119,9 @@ for (let i = 0; i < 46; i++) {
   mass.add(b);
 }
 // rim chunks on the middle tier (none behind the falls, so the water has a clear drop)
-for (let i = 0; i < 34; i++) {
-  const a = i / 34 * Math.PI * 2;
-  const p = rim(a, rr(1.0, 1.08), -2.2);
+for (let i = 0; i < 58; i++) {
+  const a = i / 58 * Math.PI * 2;
+  const p = rim(a, rr(0.99, 1.04), -2.2);
   const s = rr(0.8, 1.4), sy = rr(0.8, 1.3), ry = rand() * 6;
   if (nearFall(a, 1.9)) continue;
   const seed = drand() * 50;
@@ -134,11 +135,11 @@ for (let i = 0; i < 34; i++) {
 }
 
 // hanging ice underside: pale and frosty where it meets the slab, deep glowing blue toward the tips
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 120; i++) {
   const a = rand() * Math.PI * 2, k = Math.sqrt(rand()) * 0.9;
   const p = rim(a, k);
-  const h = rr(3, 7) * (1.25 - k * 0.8) + (k < 0.3 ? rr(3, 6) : 0);
-  const r = rr(1.4, 2.8);
+  const h = rr(4, 9) * (1.25 - k * 0.8) + (k < 0.3 ? rr(4, 8) : 0);
+  const r = rr(1.8, 3.6);
   const seed = drand() * 50;
   const g = paint(new THREE.ConeGeometry(r, h, 6, 3), (x, y, z, c) => {
     const t = THREE.MathUtils.clamp(y / h + 0.5, 0, 1); // 0 = wide end at the slab, 1 = tip (cone is flipped below)
@@ -152,7 +153,7 @@ for (let i = 0; i < 60; i++) {
   mass.add(c);
 }
 // icicles on the rim
-for (let i = 0; i < 70; i++) {
+for (let i = 0; i < 120; i++) {
   const a = rand() * Math.PI * 2;
   const p = rim(a, rr(0.98, 1.05));
   const h = rr(0.8, 2.6);

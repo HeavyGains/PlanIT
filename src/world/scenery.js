@@ -4,9 +4,21 @@ import { rand, rr, drand, noise3 } from '../core.js';
 import { island, mass, snowLump } from './island.js';
 import { snowP, spireP, paint } from './materials.js';
 import { block } from '../grid.js';
+import { offRoad, kOf } from './layout.js';
+
+// The island grew, so the original scenery spots are pushed outward by this much (and kept off the rover's road).
+const SPREAD = 1.75;
+// Move a spot outward with the island, keep it inside the rim and off the road.
+function place(x, z, radius, spread = SPREAD) {
+  x *= spread; z *= spread;
+  const k = kOf(x, z); if (k > 0.86) { x *= 0.86 / k; z *= 0.86 / k; }
+  return offRoad(x, z, radius);
+}
 
 // ice spires: deep blue at the foot, pale and frosty at the tip
 function spire(x, z, h, r) {
+  h *= 1.35; r *= 1.35;
+  [x, z] = place(x, z, r);
   const seed = drand() * 50;
   const geo = paint(new THREE.ConeGeometry(r, h, 5, 4), (px, py, pz, c) => {
     const t = THREE.MathUtils.clamp(py / h + 0.5, 0, 1), n = noise3(px * 1.2 + seed, py * 0.8, pz * 1.2);
@@ -24,8 +36,9 @@ spire(6.6, -6.5, 3.8, 1.1); spire(7.6, -6.0, 2.4, 0.8);
 
 // snow mounds scattered
 const mounds = [[-6, -1], [-8.5, 1.5], [4.5, -4.5], [9.5, 0.5], [7.5, 5.5], [-3.5, 6.5], [0.8, 7.2], [10.5, -3], [-10, 4.5], [3, -7]];
-for (const [x, z] of mounds) {
-  const r = rr(0.7, 1.3);
+for (let [x, z] of mounds) {
+  const r = rr(0.8, 1.5);
+  [x, z] = place(x, z, r * 1.4);
   const b = new THREE.Mesh(snowLump(r, 1), snowP);
   b.position.set(x, 0, z); b.scale.set(1.4, 0.55, 1.2);
   b.castShadow = b.receiveShadow = true; mass.add(b);
@@ -39,7 +52,8 @@ function crystalMat(hex) {
   return crystalMats[hex];
 }
 export const crystalGroups = [];
-export function crystals(x, z, hex, scale = 1, light = true) {
+export function crystals(x, z, hex, scale = 1, light = true, spread = SPREAD) {
+  [x, z] = place(x, z, 0.9 * scale, spread);
   const grp = new THREE.Group();
   const n = 3 + Math.floor(rand() * 3);
   for (let i = 0; i < n; i++) {

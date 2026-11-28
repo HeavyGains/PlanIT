@@ -1,43 +1,49 @@
 // Glowing meltwater: each fall starts at a spring pool on the snow, runs along a short stream,
 // pours over the lip of the island and arcs clear of the cliff before fading into spray.
 import * as THREE from 'three';
-import { rand, drand, drr } from '../core.js';
+import { drand, drr } from '../core.js';
 import { island } from './island.js';
 import { ice, iceBright } from './materials.js';
 import { FALLS } from './layout.js';
 
-// The first look sample used 36 layout random numbers here. Use them up so everything
-// built after this file lands exactly where it did in the approved sample.
-for (let i = 0; i < 36; i++) rand();
-
 export const waterMats = [];
 
+// The water is a closed, lens-shaped tube, so the fall has real thickness from every side.
+// Its pattern is drawn against "travel time" (how long the water took to get to each point).
+// That makes the streaks run lengthwise everywhere, stretching as the water speeds up over the edge,
+// instead of shearing into sideways bands at the bend.
 const flowMat = () => {
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, side: THREE.FrontSide,
     uniforms: { uTime: { value: 0 }, uLen: { value: 1 }, uLip: { value: 1 } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform float uTime; uniform float uLen; uniform float uLip; varying vec2 vUv;
+    vertexShader: `attribute float aDist; varying vec2 vUv; varying float vDist; varying vec3 vN; varying vec3 vV;
+      void main(){ vUv = uv; vDist = aDist;
+        vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform float uTime; uniform float uLen; uniform float uLip; varying vec2 vUv; varying float vDist; varying vec3 vN; varying vec3 vV;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-      float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+      // noise that repeats every 'wrap' units across, so there is no seam around the tube
+      float noise(vec2 p, float wrap){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        float x0 = mod(i.x, wrap), x1 = mod(i.x + 1.0, wrap);
+        return mix(mix(hash(vec2(x0,i.y)),hash(vec2(x1,i.y)),f.x), mix(hash(vec2(x0,i.y+1.)),hash(vec2(x1,i.y+1.)),f.x), f.y); }
       void main(){
-        float d = vUv.y;                                   // distance travelled along the water
-        float falling = smoothstep(uLip - 0.2, uLip + 1.2, d);
-        float speed = mix(1.6, 5.0, falling);
-        // long streaks that slide downstream, plus broken foam
-        float streak = noise(vec2(vUv.x*9.0, d*mix(1.4, 0.55, falling) - uTime*speed*0.5));
-        float foam = noise(vec2(vUv.x*22.0 + 4.0, d*2.2 - uTime*speed));
-        float body = 0.55 + 0.45*streak;
-        float edge = smoothstep(0.0, 0.16, vUv.x)*smoothstep(1.0, 0.84, vUv.x);
-        float lip = exp(-pow((d - uLip)*1.8, 2.0));        // white water where it tips over the edge
-        float start = smoothstep(0.0, 0.35, d);             // slides out from under the pool
-        float end = 1.0 - smoothstep(uLen*0.55, uLen, d);   // thins into spray at the bottom
-        float ragged = smoothstep(0.15, 0.75, foam + end*0.9);   // the bottom breaks into strands
-        vec3 deep = vec3(0.10, 0.55, 0.92), bright = vec3(0.62, 0.95, 1.0);
-        vec3 col = mix(deep, bright, smoothstep(0.45, 1.0, streak*0.7 + foam*0.35 + lip*0.5));
-        float a = edge*start*end*mix(1.0, ragged, falling*0.85)*(0.38 + 0.42*body + 0.25*lip);
-        gl_FragColor = vec4(col*(0.82 + 0.25*lip + 0.12*falling), clamp(a, 0.0, 0.9));
+        float across = vUv.x;                 // 0..1 around the tube
+        float flow = vUv.y - uTime;           // travel time, sliding downstream
+        float falling = smoothstep(uLip - 0.3, uLip + 1.5, vDist);
+        // long lengthwise streaks plus finer strands, both carried along by the flow
+        float streak = noise(vec2(across*16.0, flow*0.9), 16.0);
+        float fine = noise(vec2(across*40.0, flow*2.3 + 7.0), 40.0);
+        float body = 0.5 + 0.35*streak + 0.15*fine;
+        float facing = abs(dot(normalize(vN), normalize(vV)));
+        float rimGlow = pow(1.0 - facing, 2.0);              // brighter, denser toward the silhouette = looks thick
+        float start = smoothstep(0.0, 0.35, vDist);          // slides out from under the pool
+        float end = 1.0 - smoothstep(uLen*0.6, uLen, vDist); // thins into spray at the bottom
+        float ragged = smoothstep(0.2, 0.8, fine*0.6 + streak*0.4 + end*0.9); // the bottom breaks into strands
+        vec3 deep = vec3(0.08, 0.50, 0.90), bright = vec3(0.62, 0.95, 1.0);
+        float light = smoothstep(0.38, 0.8, streak*0.65 + fine*0.35);   // pale strands on deeper blue water
+        vec3 col = mix(deep, bright, light*0.85 + rimGlow*0.2);
+        float a = start*end*mix(1.0, ragged, falling*0.8)*(0.34 + 0.3*light + 0.3*rimGlow);
+        gl_FragColor = vec4(col*(0.72 + 0.1*falling), clamp(a, 0.0, 0.85));
       }`
   });
   waterMats.push(m);
@@ -87,62 +93,87 @@ waterMats.push(sprayMat);
 export function setSprayScale(pixelsPerUnit) { sprayMat.uniforms.uScale.value = pixelsPerUnit; }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const AROUND = 14; // points around the tube
 
 for (const f of FALLS) {
   const side = new THREE.Vector3().crossVectors(UP, f.out).normalize(); // along the rim
-  // ---- centre line of the water, from pool to the bottom of the fall ----
-  const line = []; // { p, w, bulge }
   const W = f.width;
-  const streamLen = f.pool.distanceTo(f.lip);
-  for (let i = 0; i <= 6; i++) { // stream across the snow, widening toward the edge
-    const t = i / 6;
-    const p = f.pool.clone().lerp(f.lip, t); p.y = 0.04;
-    line.push({ p, w: W * (0.42 + 0.3 * t), bulge: 0.015 });
+  // ---- centre line of the water, from pool to the bottom of the fall ----
+  // each point: position, width, thickness, and the speed of the water there
+  const line = [];
+  for (let i = 0; i <= 8; i++) { // stream across the snow: shallow, widening toward the edge
+    const t = i / 8;
+    const p = f.pool.clone().lerp(f.lip, t); p.y = 0.045;
+    line.push({ p, w: W * (0.42 + 0.3 * t), th: 0.035 + 0.03 * t, v: 1.3 + 0.5 * t });
   }
-  const o0 = 0.2; // how far past the outline the water tips over
-  for (const [o, y] of [[0.12, 0.035], [0.3, 0.0], [0.5, -0.1], [0.68, -0.3]]) // rounding over the lip
-    line.push({ p: f.lip.clone().addScaledVector(f.out, o0 + o).setY(y), w: W * 0.78, bulge: 0.05 * W });
-  const steps = 22;
-  for (let i = 1; i <= steps; i++) { // free fall: drifts outward as it drops, so it never touches the cliff tiers
-    const d = 0.3 + (f.drop - 0.3) * Math.pow(i / steps, 1.25);
-    const o = o0 + 0.68 + 0.9 * (Math.sqrt(d) - Math.sqrt(0.3));
-    line.push({ p: f.lip.clone().addScaledVector(f.out, o).setY(-d), w: W * (0.78 + 0.34 * i / steps), bulge: 0.11 * W });
+  const o0 = 0.1; // how far past the outline the water starts to tip over
+  // rounding over the lip: a smooth quarter-turn with many small steps so the bend is even
+  const BEND = 10, bendR = 1.1, BEND_ANGLE = Math.PI * 0.36;
+  for (let i = 1; i <= BEND; i++) {
+    const ang = i / BEND * BEND_ANGLE;
+    const p = f.lip.clone().addScaledVector(f.out, o0 + Math.sin(ang) * bendR).setY(0.045 - (1 - Math.cos(ang)) * bendR);
+    line.push({ p, w: W * (0.72 + 0.06 * i / BEND), th: 0.065 + 0.11 * W * i / BEND * 0.6, v: 1.8 + 1.2 * i / BEND });
   }
-  // ---- build a gently curved ribbon along that line ----
-  const ACROSS = [-1, -0.5, 0, 0.5, 1];
-  const pos = [], uv = [], idx = [];
-  let dist = 0, lipDist = 0;
+  // free fall: keeps the direction it left the lip with, then gravity takes over, so it never touches the cliff
+  const last = line[line.length - 1].p, endAng = BEND_ANGLE;
+  const outStart = last.clone().sub(f.lip).dot(f.out), yStart = last.y;
+  const steps = 26, G = 6, v0 = 3.6, vx = v0 * Math.cos(endAng), vy0 = v0 * Math.sin(endAng);
+  const tEnd = (-vy0 + Math.sqrt(vy0 * vy0 + 2 * G * (f.drop + yStart))) / G;
+  for (let i = 1; i <= steps; i++) {
+    const t = tEnd * i / steps, fall = vy0 * t + 0.5 * G * t * t;
+    line.push({
+      p: f.lip.clone().addScaledVector(f.out, outStart + vx * t).setY(yStart - fall),
+      w: W * (0.78 + 0.3 * i / steps), th: 0.11 * W * (0.6 + 0.4 * i / steps) + 0.065, v: Math.hypot(vx, vy0 + G * t),
+    });
+  }
+  // ---- sweep a lens-shaped loop along that line ----
+  const pos = [], nor = [], uv = [], dists = [], idx = [];
+  let dist = 0, travel = 0, lipDist = 0;
   for (let i = 0; i < line.length; i++) {
-    const cur = line[i].p, prev = line[Math.max(0, i - 1)].p, next = line[Math.min(line.length - 1, i + 1)].p;
-    if (i) dist += cur.distanceTo(prev);
-    if (i === 6) lipDist = dist + 0.5;
-    const tan = next.clone().sub(prev).normalize();
-    const nrm = new THREE.Vector3().crossVectors(side, tan).normalize(); // faces up on the snow, outward on the fall
-    if (nrm.dot(f.out) + nrm.y < 0) nrm.negate();
-    for (const u of ACROSS) {
-      const q = cur.clone().addScaledVector(side, u * line[i].w / 2).addScaledVector(nrm, line[i].bulge * (1 - u * u));
-      pos.push(q.x, q.y, q.z); uv.push((u + 1) / 2, dist);
+    const cur = line[i], prev = line[Math.max(0, i - 1)], next = line[Math.min(line.length - 1, i + 1)];
+    if (i) { const d = cur.p.distanceTo(prev.p); dist += d; travel += d / ((cur.v + prev.v) / 2); }
+    if (i === 8) lipDist = dist;
+    const tan = next.p.clone().sub(prev.p).normalize();
+    const face = new THREE.Vector3().crossVectors(side, tan).normalize(); // up on the snow, outward on the fall
+    if (face.dot(f.out) + face.y < 0) face.negate();
+    for (let k = 0; k <= AROUND; k++) {
+      const ang = k / AROUND * Math.PI * 2 + Math.PI; // seam sits on the hidden cliff-side edge
+      const cs = Math.cos(ang), sn = Math.sin(ang);
+      // on the snow the underside is flat; in the air the back bulges too
+      const air = THREE.MathUtils.clamp((i - 8) / BEND, 0, 1);
+      const depth = sn >= 0 ? cur.th : cur.th * (0.15 + 0.85 * air);
+      const q = cur.p.clone().addScaledVector(side, cs * cur.w / 2).addScaledVector(face, sn * depth);
+      const n = side.clone().multiplyScalar(cs * depth).addScaledVector(face, sn * cur.w / 2).normalize();
+      pos.push(q.x, q.y, q.z); nor.push(n.x, n.y, n.z); uv.push(k / AROUND, travel); dists.push(dist);
     }
-    if (i) for (let k = 0; k < ACROSS.length - 1; k++) {
-      const a = (i - 1) * ACROSS.length + k, b = a + 1, c = a + ACROSS.length, d = c + 1;
-      idx.push(a, c, b, b, c, d);
+    if (i) for (let k = 0; k < AROUND; k++) {
+      const a = (i - 1) * (AROUND + 1) + k, b = a + 1, c = a + AROUND + 1, d = c + 1;
+      idx.push(a, b, c, b, d, c);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aDist', new THREE.Float32BufferAttribute(dists, 1));
   g.setIndex(idx);
   const mat = flowMat();
   mat.uniforms.uLen.value = dist; mat.uniforms.uLip.value = lipDist;
-  const ribbon = new THREE.Mesh(g, mat);
-  ribbon.renderOrder = 3;
-  island.add(ribbon);
+  const tube = new THREE.Mesh(g, mat);
+  tube.renderOrder = 3;
+  island.add(tube);
+  // a second, slightly smaller pass drawn from the inside faces gives the water depth where you look through it
+  const inner = new THREE.Mesh(g, mat.clone());
+  inner.material.side = THREE.BackSide; inner.material.uniforms.uLen.value = dist; inner.material.uniforms.uLip.value = lipDist;
+  waterMats.push(inner.material);
+  inner.renderOrder = 2;
+  island.add(inner);
 
   // ---- spring pool with a ring of ice lumps (open on the side where the stream leaves) ----
   const pool = new THREE.Mesh(new THREE.CircleGeometry(f.poolR, 11), poolMat());
   pool.rotation.x = -Math.PI / 2; pool.rotation.z = drand() * 6;
   pool.position.set(f.pool.x, 0.036, f.pool.z);
-  pool.scale.set(1.15, 0.9, 1); pool.renderOrder = 2;
+  pool.scale.set(1.15, 0.9, 1); pool.renderOrder = 1;
   island.add(pool);
   const outAngle = Math.atan2(f.out.z, f.out.x);
   const lumps = 9;
@@ -161,8 +192,8 @@ for (const f of FALLS) {
   // ---- spray where the fall breaks up ----
   const end = line[line.length - 1], n = 46, sp = new Float32Array(n * 3), seeds = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    const u = drr(-0.5, 0.5) * end.w, back = drr(0, 0.35) * f.drop;
-    sp.set([end.p.x + side.x * u, end.p.y + back + 0.4, end.p.z + side.z * u], i * 3);
+    const u = drr(-0.5, 0.5) * end.w, up = drr(0, 0.3) * f.drop;
+    sp.set([end.p.x + side.x * u - f.out.x * up * 0.25, end.p.y + up + 0.4, end.p.z + side.z * u - f.out.z * up * 0.25], i * 3);
     seeds.set([drand(), drand(), drand()], i * 3);
   }
   const sg = new THREE.BufferGeometry();

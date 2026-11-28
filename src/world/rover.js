@@ -2,7 +2,12 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { island } from './island.js';
-import { amberGlow } from './materials.js';
+import { amberGlow, cargo, cargoPale } from './materials.js';
+import { ROAD_SAMPLES, ROAD } from './layout.js';
+import { block } from '../grid.js';
+
+// The road is reserved: nothing gets built on it, so the rover never drives through a building.
+ROAD_SAMPLES.forEach((p, i) => { if (i % 3 === 0) block(p.x, p.z, ROAD.halfWidth - 0.15, 'road'); });
 
 export const rover = new THREE.Group();
 export const wheels = [];
@@ -13,8 +18,8 @@ export const roverParts = {};
   const cyanGlass = new THREE.MeshStandardMaterial({ color: 0x66d8f5, emissive: 0x25b4e8, emissiveIntensity: 0.9, roughness: 0.15 });
   const orangeGlass = new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7a18, emissiveIntensity: 1.2, roughness: 0.3 });
   const redGlow = new THREE.MeshStandardMaterial({ color: 0xff5a4a, emissive: 0xff2a1a, emissiveIntensity: 1.6 });
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0xd98a4a, roughness: 0.8 });
-  const strapMat = new THREE.MeshStandardMaterial({ color: 0x9a5a2a, roughness: 0.9 });
+  const crateMat = cargo; // hard cargo cases on the roof rack
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x3f4158, roughness: 0.9 });
   const body = new THREE.Group(); rover.add(body); roverParts.body = body;
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); body.add(m); return m; };
 
@@ -83,7 +88,7 @@ export const roverParts = {};
     for (const x of [-1.1, 0.2]) add(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 6), dark, x, ROOF + 0.03, z);
   }
   const c1 = add(new RoundedBoxGeometry(0.62, 0.36, 0.78, 2, 0.04), crateMat, -0.72, ROOF + 0.28, 0);
-  const c2 = add(new RoundedBoxGeometry(0.56, 0.32, 0.74, 2, 0.04), crateMat, -0.1, ROOF + 0.26, 0.02);
+  const c2 = add(new RoundedBoxGeometry(0.56, 0.32, 0.74, 2, 0.04), cargoPale, -0.1, ROOF + 0.26, 0.02);
   const c3 = add(new RoundedBoxGeometry(0.6, 0.3, 0.6, 2, 0.04), crateMat, -0.45, ROOF + 0.6, -0.03); c3.rotation.y = 0.12;
   add(new THREE.BoxGeometry(0.07, 0.38, 0.8), strapMat, -0.72, ROOF + 0.28, 0);
   add(new THREE.BoxGeometry(0.07, 0.34, 0.76), strapMat, -0.1, ROOF + 0.26, 0.02);
@@ -106,7 +111,7 @@ export const roverParts = {};
       kn.position.set(Math.cos(a) * (WR + 0.01), Math.sin(a) * (WR + 0.01), 0); kn.rotation.z = a + Math.PI / 2; w.add(kn);
     }
     const hub = new THREE.Mesh(hubGeo, hubMat); hub.rotation.x = Math.PI / 2; w.add(hub);
-    const cap = new THREE.Mesh(capGeo, crateMat); cap.rotation.x = Math.PI / 2; w.add(cap);
+    const cap = new THREE.Mesh(capGeo, dark); cap.rotation.x = Math.PI / 2; w.add(cap);
     w.position.set(x, WR + 0.03, z); rover.add(w); wheels.push(w);
     // dark arch behind each wheel, sunk into the body
     const arch = add(archGeo, dark, x, WR + 0.06, Math.sign(z) * (SIDE - 0.12)); arch.rotation.x = Math.PI / 2;

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rand, rr } from '../core.js';
 import { island, paintSnow } from './island.js';
-import { snowP, metal, darkMetal, amberGlow, wood, floorWood } from './materials.js';
+import { snowP, metal, darkMetal, paintedMetal, amberGlow, deck, composite, cargo, cargoPale, soil } from './materials.js';
 import { rim } from './layout.js';
 import { crystals } from './scenery.js';
 import { block } from '../grid.js';
@@ -82,14 +82,14 @@ block(-1.5, 2.2, 0.55);    // crate
 
   // --- the room inside
   const room = new THREE.Group(); room.position.y = 0.45; base.add(room);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(DR * 0.92, 32), floorWood);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(DR * 0.92, 32), deck);
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.02; room.add(floor);
   const leaf = new THREE.MeshStandardMaterial({ color: 0x6fd86a, emissive: 0x2e7a1e, emissiveIntensity: 0.35, flatShading: true });
-  const pot = new THREE.MeshStandardMaterial({ color: 0xd27d4a, roughness: 0.8, flatShading: true });
+  const stem = new THREE.MeshStandardMaterial({ color: 0x4fae58, roughness: 0.7, flatShading: true });
   // planter beds in a ring
   for (let i = 0; i < 5; i++) {
     const a = -0.4 + i * 0.75, r = 1.75;
-    const bed = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.5), pot);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.5), composite);
     bed.position.set(Math.cos(a) * r, 0.18, Math.sin(a) * r); bed.lookAt(0, 0.18, 0); room.add(bed);
     for (let j = -1; j <= 1; j++) {
       const p = new THREE.Mesh(new THREE.IcosahedronGeometry(rr(0.18, 0.28), 0), leaf);
@@ -97,16 +97,16 @@ block(-1.5, 2.2, 0.55);    // crate
     }
   }
   // a tall indoor tree in the middle
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.2, 6), wood); trunk.position.set(-0.3, 0.6, -0.3); room.add(trunk);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 1.2, 6), stem); trunk.position.set(-0.3, 0.6, -0.3); room.add(trunk);
   for (let k = 0; k < 3; k++) {
     const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 - k * 0.12, 0), leaf);
     c.position.set(-0.3 + rr(-0.15, 0.15), 1.2 + k * 0.35, -0.3 + rr(-0.15, 0.15)); room.add(c);
   }
   // table, stools, crates, a hanging lamp
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), wood); table.position.set(0.7, 0.5, 0.5); room.add(table);
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), composite); table.position.set(0.7, 0.5, 0.5); room.add(table);
   const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), darkMetal); leg.position.set(0.7, 0.25, 0.5); room.add(leg);
   for (const [x, z] of [[1.25, 0.6], [0.3, 0.95]]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 8), metal); st.position.set(x, 0.15, z); room.add(st); }
-  for (const [x, z, s] of [[-1.2, 0.8, 0.45], [-1.0, 1.15, 0.35], [-1.15, 0.85, 0.3]]) { const c = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), wood); c.position.set(x, s / 2, z); room.add(c); }
+  for (const [x, z, s] of [[-1.2, 0.8, 0.45], [-1.0, 1.15, 0.35], [-1.15, 0.85, 0.3]]) { const c = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), s > 0.4 ? cargo : cargoPale); c.position.set(x, s / 2, z); room.add(c); }
   room.children.at(-1).position.y = 0.6;
   const lampCord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.8, 4), darkMetal); lampCord.position.set(0.7, 1.9, 0.5); room.add(lampCord);
   const lampShade = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), amberGlow); lampShade.position.set(0.7, 1.45, 0.5); room.add(lampShade);
@@ -127,15 +127,15 @@ block(-1.5, 2.2, 0.55);    // crate
   tunnel.rotation.y = 0.35;
   base.add(tunnel);
   for (let s = 0; s < 3; s++) {
-    const st = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, 0.35), metal);
+    const st = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, 0.35), composite); // pale moulded steps
     st.position.set(0, 0.09 + s * 0.0, 1.2 + s * 0.35); st.position.y = 0.3 - s * 0.12;
     tunnel.add(st);
   }
 
   // storage tank
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.0, 20), metal);
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.0, 20), paintedMetal);
   tank.position.set(-3.6, 1.0, 0.8); tank.castShadow = true; base.add(tank);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(1.0, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), metal);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(1.0, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), paintedMetal);
   cap.scale.y = 0.35; cap.position.set(-3.6, 2.0, 0.8); base.add(cap);
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.05), amberGlow);
   stripe.position.set(-3.6, 1.3, 1.82); base.add(stripe);
@@ -144,21 +144,26 @@ block(-1.5, 2.2, 0.55);    // crate
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 4.2, 6), darkMetal);
   pole.position.set(-2.2, 2.1, -1.2); base.add(pole);
   const flagGeo = new THREE.PlaneGeometry(1.4, 0.9, 10, 4);
-  const flag = new THREE.Mesh(flagGeo, new THREE.MeshStandardMaterial({ color: 0xb7a3e8, side: THREE.DoubleSide, roughness: 0.8 }));
+  // the emblem is painted onto the cloth, so it ripples with the flag
+  const cv = document.createElement('canvas'); cv.width = 224; cv.height = 144;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#b7a3e8'; cx.fillRect(0, 0, 224, 144);
+  cx.fillStyle = 'rgba(255,255,255,0.14)'; cx.fillRect(0, 0, 224, 18); cx.fillRect(0, 126, 224, 18);
+  cx.strokeStyle = '#ffffff'; cx.lineWidth = 13; cx.beginPath(); cx.arc(118, 72, 27, 0, Math.PI * 2); cx.stroke();
+  const flagTex = new THREE.CanvasTexture(cv); flagTex.colorSpace = THREE.SRGBColorSpace;
+  const flag = new THREE.Mesh(flagGeo, new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: 0.8 }));
   flag.position.set(-1.5, 3.7, -1.2); base.add(flag);
   base.userData.flag = flag;
-  const icon = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.2, 16), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-  icon.position.set(-1.45, 3.7, -1.19); base.add(icon);
 
   // crate
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.7), wood);
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.7), cargoPale);
   crate.position.set(0.0, 0.35, 3.4); crate.castShadow = true; base.add(crate);
 }
 
 // lamps
 function lamp(x, z) {
   const g = new THREE.Group();
-  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.2, 6), darkMetal); p.position.y = 0.6;
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.2, 6), metal); p.position.y = 0.6;
   const b = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), amberGlow); b.position.y = 1.3;
   g.add(p, b); g.position.set(x, 0, z); island.add(g);
   block(x, z, 0.25);
@@ -191,7 +196,8 @@ lamp(-5.5, 0.2); lamp(-1.8, 3.3); lamp(1.6, 3.8); lamp(3.2, 0.8);
 // greenhouse
 {
   const g = new THREE.Group();
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 1.5), wood); bed.position.y = 0.2;
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 1.5), metal); bed.position.y = 0.2;
+  const dirt = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 1.3), soil); dirt.position.y = 0.41; g.add(dirt);
   const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, -Math.PI / 2, Math.PI),
     new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.35, roughness: 0.05, side: THREE.DoubleSide }));
   roof.rotation.z = Math.PI / 2; roof.position.y = 0.4;
@@ -222,5 +228,5 @@ lamp(-5.5, 0.2); lamp(-1.8, 3.3); lamp(1.6, 3.8); lamp(3.2, 0.8);
   block(g.position.x, g.position.z, 2.5);
   { const back = new THREE.Vector3(0, 0, -1.9).applyMatrix4(g.matrix); block(back.x, back.z, 2.2); }
   island.add(g);
-  crystals(g.position.x - 0.4, g.position.z + 1.6, 0xff6ad5, 0.6, false);
+  crystals(g.position.x - 0.4, g.position.z + 1.6, 0xff6ad5, 0.6, false, 1);
 }
