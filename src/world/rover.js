@@ -7,7 +7,7 @@ import { ROAD_SAMPLES, ROAD } from './layout.js';
 import { block } from '../grid.js';
 
 // The road is reserved: nothing gets built on it, so the rover never drives through a building.
-ROAD_SAMPLES.forEach((p, i) => { if (i % 3 === 0) block(p.x, p.z, ROAD.halfWidth - 0.15, 'road'); });
+ROAD_SAMPLES.forEach((p, i) => { if (i % 2 === 0) block(p.x, p.z, ROAD.halfWidth - 0.15, 'road'); });
 
 export const rover = new THREE.Group();
 export const wheels = [];

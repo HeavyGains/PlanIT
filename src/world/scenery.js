@@ -1,82 +1,120 @@
-// Natural scenery on the island: ice spires, snow mounds and glow crystals.
+// Natural scenery on the island: ice spires, snow mounds and glow crystals, scattered across the open snow.
 import * as THREE from 'three';
-import { rand, rr, drand, noise3 } from '../core.js';
-import { island, mass, snowLump } from './island.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeRand, drand, noise2, noise3 } from '../core.js';
+import { island, mass, snowLump, Batch } from './island.js';
 import { snowP, spireP, paint } from './materials.js';
 import { block } from '../grid.js';
-import { offRoad, kOf } from './layout.js';
+import { kOf, onRoad, waterDistance, BASE, BOUNDS, CAVE } from './layout.js';
 
-// The island grew, so the original scenery spots are pushed outward by this much (and kept off the rover's road).
-const SPREAD = 1.75;
-// Move a spot outward with the island, keep it inside the rim and off the road.
-function place(x, z, radius, spread = SPREAD) {
-  x *= spread; z *= spread;
-  const k = kOf(x, z); if (k > 0.86) { x *= 0.86 / k; z *= 0.86 / k; }
-  return offRoad(x, z, radius);
+// Scenery has its own random stream, so changing it never moves anything else.
+const srand = makeRand(4242), sr = (a, b) => a + srand() * (b - a);
+const taken = []; // { x, z, r } of scenery already placed, so things don't overlap
+
+// Is this spot free? Must be on the island, off the road, away from water, the colony and other scenery.
+function free(x, z, r, { rimMax = 0.9, baseClear = BASE.clearRadius } = {}) {
+  if (kOf(x, z) > rimMax) return false;
+  if (onRoad(x, z, r)) return false;
+  if (waterDistance(x, z) < r + 1.5) return false;
+  if (Math.hypot(x - BASE.x, z - BASE.z) < baseClear + r) return false;
+  if (Math.hypot(x - CAVE.x, z - CAVE.z) < 8 + r) return false;
+  return !taken.some(t => Math.hypot(x - t.x, z - t.z) < t.r + r + 0.6);
+}
+// Try random spots until one is free. `pick` returns a candidate [x, z].
+function findSpot(r, pick, opts) {
+  for (let i = 0; i < 60; i++) { const [x, z] = pick(); if (free(x, z, r, opts)) { taken.push({ x, z, r }); return [x, z]; } }
+  return null;
+}
+const anywhere = () => [sr(-BOUNDS.x, BOUNDS.x), sr(-BOUNDS.z, BOUNDS.z)];
+
+// ---------- ice spires: deep blue at the foot, pale and frosty at the tip ----------
+// They grow in clusters, mostly toward the back and sides of the island, like small mountain ranges.
+{
+  const batch = new Batch();
+  const spire = (x, z, h, r) => {
+    const seed = drand() * 50;
+    const geo = paint(new THREE.ConeGeometry(r, h, 5, 4), (px, py, pz, c) => {
+      const t = THREE.MathUtils.clamp(py / h + 0.5, 0, 1), n = noise3(px * 0.9 + seed, py * 0.6, pz * 0.9);
+      const l = 0.8 + 0.36 * t + (n - 0.5) * 0.2;
+      c.setRGB(l * (0.9 + 0.12 * t), l * (0.96 + 0.05 * t), l * 1.04);
+    });
+    batch.add(geo, new THREE.Vector3(x, h / 2 - 0.2, z), new THREE.Euler(0, srand() * 6, sr(-0.08, 0.08)));
+    block(x, z, r * 0.85);
+  };
+  for (let c = 0; c < 16; c++) {
+    const big = sr(5, 11);
+    const spot = findSpot(big * 0.45, () => { const [x, z] = anywhere(); return [x, z - (srand() < 0.6 ? 6 : 0)]; }, { rimMax: 0.86 });
+    if (!spot) continue;
+    spire(spot[0], spot[1], big, big * 0.24);
+    const n = 2 + Math.floor(srand() * 4);
+    for (let i = 0; i < n; i++) { // smaller companions around the tall one
+      const h = big * sr(0.3, 0.7), r = h * 0.26, a = srand() * 6.28, d = big * 0.24 + r + sr(0.1, 1.2);
+      const x = spot[0] + Math.cos(a) * d, z = spot[1] + Math.sin(a) * d;
+      if (kOf(x, z) > 0.9 || onRoad(x, z, r) || waterDistance(x, z) < r + 1) continue;
+      taken.push({ x, z, r });
+      spire(x, z, h, r);
+    }
+  }
+  batch.build(spireP, mass, { cast: true });
 }
 
-// ice spires: deep blue at the foot, pale and frosty at the tip
-function spire(x, z, h, r) {
-  h *= 1.35; r *= 1.35;
-  [x, z] = place(x, z, r);
-  const seed = drand() * 50;
-  const geo = paint(new THREE.ConeGeometry(r, h, 5, 4), (px, py, pz, c) => {
-    const t = THREE.MathUtils.clamp(py / h + 0.5, 0, 1), n = noise3(px * 1.2 + seed, py * 0.8, pz * 1.2);
-    const l = 0.8 + 0.36 * t + (n - 0.5) * 0.2;
-    c.setRGB(l * (0.9 + 0.12 * t), l * (0.96 + 0.05 * t), l * 1.04);
-  });
-  const g = new THREE.Mesh(geo, spireP);
-  g.position.set(x, h / 2 - 0.2, z); g.rotation.y = rand() * 6; g.rotation.z = rr(-0.08, 0.08);
-  g.castShadow = true; mass.add(g);
-  block(x, z, r * 0.8);
-}
-spire(-9.5, -4.5, 6.5, 1.6); spire(-8.2, -5.6, 4.2, 1.2); spire(-10.8, -3.2, 3.6, 1.1); spire(-7.4, -4.1, 2.6, 0.9);
-spire(-5.2, -6.8, 3.2, 1.0);
-spire(6.6, -6.5, 3.8, 1.1); spire(7.6, -6.0, 2.4, 0.8);
-
-// snow mounds scattered
-const mounds = [[-6, -1], [-8.5, 1.5], [4.5, -4.5], [9.5, 0.5], [7.5, 5.5], [-3.5, 6.5], [0.8, 7.2], [10.5, -3], [-10, 4.5], [3, -7]];
-for (let [x, z] of mounds) {
-  const r = rr(0.8, 1.5);
-  [x, z] = place(x, z, r * 1.4);
-  const b = new THREE.Mesh(snowLump(r, 1), snowP);
-  b.position.set(x, 0, z); b.scale.set(1.4, 0.55, 1.2);
-  b.castShadow = b.receiveShadow = true; mass.add(b);
-  block(x, z, r * 0.9);
+// ---------- snow mounds: low drifts that break up the flat ground ----------
+{
+  const batch = new Batch();
+  for (let i = 0; i < 70; i++) {
+    const r = sr(0.8, 2.2);
+    const spot = findSpot(r * 1.3, anywhere);
+    if (!spot) continue;
+    batch.add(snowLump(r, 1), new THREE.Vector3(spot[0], 0, spot[1]), new THREE.Euler(0, srand() * 6, 0), new THREE.Vector3(1.4, sr(0.4, 0.6), 1.2));
+    block(spot[0], spot[1], r * 1.1);
+  }
+  batch.build(snowP, mass, { cast: true, receive: true });
 }
 
-// crystals
+// ---------- glow crystals ----------
 const crystalMats = {};
 function crystalMat(hex) {
   if (!crystalMats[hex]) crystalMats[hex] = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.15, roughness: 0.15, flatShading: true, transparent: true, opacity: 0.92 });
   return crystalMats[hex];
 }
 export const crystalGroups = [];
-export function crystals(x, z, hex, scale = 1, light = true, spread = SPREAD) {
-  [x, z] = place(x, z, 0.9 * scale, spread);
-  const grp = new THREE.Group();
-  const n = 3 + Math.floor(rand() * 3);
+// One cluster: a tall crystal with a few leaning companions, glued into a single mesh.
+export function crystals(x, z, hex, scale = 1, light = true) {
+  const parts = [];
+  const n = 3 + Math.floor(srand() * 3);
   for (let i = 0; i < n; i++) {
-    const h = (i === 0 ? 2.2 : rr(0.9, 1.6)) * scale, r = (i === 0 ? 0.42 : rr(0.2, 0.32)) * scale;
-    const c = new THREE.Group();
-    const prism = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, h, 6), crystalMat(hex));
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(r, r * 1.8, 6), crystalMat(hex));
-    tip.position.y = h / 2 + r * 0.9; c.add(prism, tip);
-    c.position.set(i ? rr(-0.6, 0.6) * scale : 0, h / 2 - 0.15, i ? rr(-0.6, 0.6) * scale : 0);
-    c.rotation.set(i ? rr(-0.5, 0.5) : 0, rand() * 6, i ? rr(-0.5, 0.5) : 0);
-    prism.castShadow = true;
-    grp.add(c);
+    const h = (i === 0 ? 2.2 : sr(0.9, 1.6)) * scale, r = (i === 0 ? 0.42 : sr(0.2, 0.32)) * scale;
+    const prism = new THREE.CylinderGeometry(r, r * 0.85, h, 6);
+    const tip = new THREE.ConeGeometry(r, r * 1.8, 6); tip.translate(0, h / 2 + r * 0.9, 0);
+    const one = mergeGeometries([prism.toNonIndexed(), tip.toNonIndexed()]);
+    one.applyMatrix4(new THREE.Matrix4().compose(
+      new THREE.Vector3(i ? sr(-0.6, 0.6) * scale : 0, h / 2 - 0.15, i ? sr(-0.6, 0.6) * scale : 0),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(i ? sr(-0.5, 0.5) : 0, srand() * 6, i ? sr(-0.5, 0.5) : 0)),
+      new THREE.Vector3(1, 1, 1)));
+    parts.push(one);
   }
+  const grp = new THREE.Mesh(mergeGeometries(parts), crystalMat(hex));
+  grp.castShadow = true;
   grp.position.set(x, 0, z);
   if (light) { const L = new THREE.PointLight(hex, 6 * scale, 7 * scale, 2); L.position.y = 1.2 * scale; grp.add(L); }
-  grp.userData.base = rand() * 6;
+  grp.userData.base = srand() * 6;
   crystalGroups.push(grp);
   island.add(grp);
   block(x, z, 0.75 * scale);
 }
-crystals(-9.5, 1.8, 0xd86bff, 1.0);
-crystals(-7.5, 5.2, 0x6be6ff, 1.2);
-crystals(2.8, 7.8, 0xff6ad5, 1.3);
-crystals(4.8, -6.2, 0xc48bff, 0.8, false);
-crystals(-6.2, -7.0, 0xc48bff, 0.6, false);
-crystals(12.0, 3.2, 0xd86bff, 0.8);
+const COLORS = [0xd86bff, 0x6be6ff, 0xff6ad5, 0xc48bff];
+// A few lit clusters close to the colony (real lights are costly, so only these four cast light)...
+for (const [dx, dz, hex, s] of [[-14, 9, 0xd86bff, 1.3], [-8, 9.5, 0x6be6ff, 1.5], [12, 9.5, 0xff6ad5, 1.6], [21, 4, 0xd86bff, 1.2]]) {
+  const x = BASE.x + dx, z = BASE.z + dz;
+  taken.push({ x, z, r: s });
+  crystals(x, z, hex, s, true);
+}
+// ...and many unlit ones glowing on their own across the island. They gather in crystal fields.
+for (let i = 0; i < 34; i++) {
+  const s = sr(0.6, 1.5);
+  const spot = findSpot(s, () => { // prefer places where the "crystal field" noise is high
+    for (let k = 0; k < 8; k++) { const [x, z] = anywhere(); if (noise2(x * 0.07 + 40, z * 0.07) > 0.6) return [x, z]; }
+    return anywhere();
+  }, { baseClear: 27 });
+  if (spot) crystals(spot[0], spot[1], COLORS[Math.floor(srand() * COLORS.length)], s, false);
+}

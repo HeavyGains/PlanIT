@@ -48,7 +48,7 @@ const deckTex = canvasTexture(256, 256, (c, w, h, rnd) => {
   }
   c.strokeStyle = 'rgba(70,75,110,0.6)'; c.lineWidth = 3;
   for (const q of [0, 128]) { c.beginPath(); c.moveTo(q + 1.5, 0); c.lineTo(q + 1.5, h); c.stroke(); c.beginPath(); c.moveTo(0, q + 1.5); c.lineTo(w, q + 1.5); c.stroke(); }
-}, 3, 3);
+}, 6, 6);
 
 // Hard cargo cases: smooth moulded shell, dark corner guards, a latch band and a label. No ribs or grain,
 // so they read as space-grade plastic, never as wooden crates.

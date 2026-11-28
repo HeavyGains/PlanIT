@@ -5,17 +5,17 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { renderer, scene, camera, controls, canvas, reduced, HOME_VIEW, HOME_TARGET } from './core.js';
+import { renderer, scene, camera, controls, canvas, reduced, HOME_VIEW, HOME_TARGET, WIDE_VIEW } from './core.js';
 // World pieces. The order matters: each file takes its turn with the layout random numbers.
 import { auroraMats, planet } from './world/sky.js';
-import './world/lights.js';
+import { aimShadows } from './world/lights.js';
 import { island } from './world/island.js';
 import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { rover, wheels, roverParts } from './world/rover.js';
 import { shards, sparkles } from './world/ambient.js';
-import { ROAD, roadPoint, kOf } from './world/layout.js';
+import { roadAt, ROAD_LENGTH, kOf } from './world/layout.js';
 import { grid, initGrid, setGridShown, updateGrid, ORIGIN, blockers } from './grid.js';
 
 // ---------- post processing ----------
@@ -56,7 +56,8 @@ gridBtn.onclick = () => { setGridShown(!grid.shown); gridBtn.textContent = grid.
 let tween = null;
 // camera moves always return to looking at the middle of the island
 function flyTo(pos) { tween = { from: camera.position.clone(), to: pos, targetFrom: controls.target.clone(), t: 0 }; }
-document.getElementById('under').onclick = () => flyTo(new THREE.Vector3(30, -27, 36));
+document.getElementById('under').onclick = () => flyTo(new THREE.Vector3(70, -62, 84));
+document.getElementById('wide').onclick = () => flyTo(WIDE_VIEW.clone());
 document.getElementById('front').onclick = () => flyTo(HOME_VIEW.clone());
 
 // ---------- loop ----------
@@ -75,16 +76,16 @@ function tick() {
   // flag wave
   for (let i = 0; i < flagPos.count; i++) { const x = flagX[i] + 0.7; flagPos.setZ(i, Math.sin(x * 4 - t * 4 * m) * 0.12 * x); }
   flagPos.needsUpdate = true;
-  // rover drives the ring road
-  const rt = t * 0.085 * m + 1.2, rp = roadPoint(rt);
-  const dx = -Math.sin(rt) * ROAD.a, dz = Math.cos(rt) * ROAD.b;
+  // rover tours the island on its road at a steady pace
+  const ROVER_SPEED = 3.2; // metres per second
+  const rp = roadAt(0.02 + t * m * ROVER_SPEED / ROAD_LENGTH);
   rover.position.set(rp.x, 0, rp.z);
-  rover.rotation.y = Math.atan2(-dz, dx);
-  for (const w of wheels) w.rotation.z -= 0.06 * m;
+  rover.rotation.y = Math.atan2(-rp.dz, rp.dx);
+  for (const w of wheels) w.rotation.z -= ROVER_SPEED / 0.45 * dt * m; // wheels turn to match the ground speed
   roverParts.body.position.y = Math.abs(Math.sin(t * 7 * m)) * 0.04;
   roverParts.body.rotation.z = Math.sin(t * 3.1 * m) * 0.015;
-  sparkles.rotation.y += 0.0006 * m;
-  sparkles.position.y = -((t * 0.3 * m) % 6);
+  // the drifting flakes stay around whatever you are looking at
+  sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
   updateGrid(t);
 
   if (tween) {
@@ -97,10 +98,11 @@ function tick() {
   controls.update();
   // keep the point the camera looks at on the island, at ground level, however far you pan
   {
-    const tg = controls.target, k = kOf(tg.x, tg.z), f = k > 0.8 ? 0.8 / k : 1;
+    const tg = controls.target, k = kOf(tg.x, tg.z), f = k > 0.9 ? 0.9 / k : 1;
     const nx = tg.x * f, nz = tg.z * f;
     camera.position.x += nx - tg.x; camera.position.z += nz - tg.z; camera.position.y += HOME_TARGET.y - tg.y;
     tg.set(nx, HOME_TARGET.y, nz);
+    aimShadows(nx, nz);
   }
   composer.render();
 }

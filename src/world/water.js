@@ -108,7 +108,7 @@ for (const f of FALLS) {
   }
   const o0 = 0.1; // how far past the outline the water starts to tip over
   // rounding over the lip: a smooth quarter-turn with many small steps so the bend is even
-  const BEND = 10, bendR = 1.1, BEND_ANGLE = Math.PI * 0.36;
+  const BEND = 10, bendR = 1.1, BEND_ANGLE = Math.PI * 0.3;
   for (let i = 1; i <= BEND; i++) {
     const ang = i / BEND * BEND_ANGLE;
     const p = f.lip.clone().addScaledVector(f.out, o0 + Math.sin(ang) * bendR).setY(0.045 - (1 - Math.cos(ang)) * bendR);
@@ -117,7 +117,7 @@ for (const f of FALLS) {
   // free fall: keeps the direction it left the lip with, then gravity takes over, so it never touches the cliff
   const last = line[line.length - 1].p, endAng = BEND_ANGLE;
   const outStart = last.clone().sub(f.lip).dot(f.out), yStart = last.y;
-  const steps = 26, G = 6, v0 = 3.6, vx = v0 * Math.cos(endAng), vy0 = v0 * Math.sin(endAng);
+  const steps = 30, G = 6, v0 = 4.0, vx = v0 * Math.cos(endAng), vy0 = v0 * Math.sin(endAng);
   const tEnd = (-vy0 + Math.sqrt(vy0 * vy0 + 2 * G * (f.drop + yStart))) / G;
   for (let i = 1; i <= steps; i++) {
     const t = tEnd * i / steps, fall = vy0 * t + 0.5 * G * t * t;

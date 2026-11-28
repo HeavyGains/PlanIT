@@ -6,7 +6,7 @@ import { kOf, BOUNDS } from './world/layout.js';
 export const TILE = 1;                 // tile size in world units
 const MIN_I = -BOUNDS.x, MAX_I = BOUNDS.x - 1, MIN_J = -BOUNDS.z, MAX_J = BOUNDS.z - 1;
 export const ORIGIN = { i: MIN_I, j: MIN_J }; // for friendly tile names
-const EDGE = 0.9;                      // tiles must sit this far inside the outline (1 = the rim)
+const EDGE = 0.93;                     // tiles must sit this far inside the outline (1 = the rim)
 
 // Things that take up ground register themselves here while the world is built.
 export const blockers = [];
@@ -85,10 +85,13 @@ export function initGrid({ island, camera, canvas, onHover }) {
   }
   let down = null;
   canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons === 0) pick(e); });
-  canvas.addEventListener('pointerleave', () => setHover(null));
-  canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+  // A finger "leaves" the screen the moment it lifts, so only a mouse leaving clears the marker.
+  // On a tablet the tapped tile stays marked until you tap somewhere else.
+  canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') setHover(null); });
+  canvas.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY } : null; }); // a second finger means pinch or slide, not a tap
   canvas.addEventListener('pointerup', e => { // a tap (not a drag) also picks a tile, for touch screens
-    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) pick(e);
+    const slop = e.pointerType === 'mouse' ? 6 : 14; // fingers wobble more than a mouse
+    if (down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < slop) pick(e);
     down = null;
   });
 }
