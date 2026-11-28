@@ -16,8 +16,8 @@ base.scale.setScalar(HAB);
 const hab = (x, z) => [BASE.x + x * HAB, BASE.z + z * HAB];
 island.add(base);
 block(BASE.x, BASE.z, 6.5);            // dome
-block(...hab(1.89, 2.71), 1.9);        // entry tunnel
-block(...hab(2.25, 3.7), 1.2);         // tunnel steps
+block(...hab(1.97, 2.83), 2.5);        // entry tunnel
+block(...hab(2.5, 4.3), 1.5);          // tunnel steps
 block(...hab(-3.6, 0.8), 2.3);         // storage tank
 block(...hab(0, 3.4), 0.8);            // cargo case
 {
@@ -131,8 +131,8 @@ block(...hab(0, 3.4), 0.8);            // cargo case
   const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.4), amberGlow); door.position.set(0, 0.75, 1.01);
   tb.castShadow = tr.castShadow = true;
   tunnel.add(tb, tr, door);
-  tunnel.position.set(1.89, 0, 2.71);
-  tunnel.scale.setScalar(0.6); // keeps the airlock door astronaut-sized (about 1.1 wide, 1.7 tall)
+  tunnel.position.set(1.97, 0, 2.83);
+  tunnel.scale.setScalar(0.85); // airlock door is about 1.5 wide and 2.4 tall: room for an astronaut in a bubble helmet, with space to spare
   tunnel.rotation.y = 0.35;
   base.add(tunnel);
   for (let s = 0; s < 3; s++) {
@@ -178,7 +178,7 @@ function lamp(x, z) {
   block(x, z, 0.3);
 }
 // lamps line the path from the airlock to the road, with a couple by the tank and greenhouse
-lamp(-0.4, 6.4); lamp(3.2, 5.9); lamp(-0.1, 8.7); lamp(3.6, 8.3); lamp(-9.2, 4.2); lamp(8.2, 0.2);
+lamp(-0.7, 7.3); lamp(4.5, 6.6); lamp(0.1, 9.4); lamp(4.8, 8.9); lamp(-9.2, 4.2); lamp(8.2, 0.2);
 
 // solar panels
 {
@@ -209,9 +209,19 @@ lamp(-0.4, 6.4); lamp(3.2, 5.9); lamp(-0.1, 8.7); lamp(3.6, 8.3); lamp(-9.2, 4.2
   const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 1.5), metal); bed.position.y = 0.2;
   const dirt = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 1.3), soil); dirt.position.y = 0.41; g.add(dirt);
   const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, -Math.PI / 2, Math.PI),
-    new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.35, roughness: 0.05, side: THREE.DoubleSide }));
-  roof.rotation.z = Math.PI / 2; roof.position.y = 0.4;
+    new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.3, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }));
+  // (depthWrite off: otherwise the near half of the glass hides the far half, and only one side shows at a time)
+  roof.rotation.z = Math.PI / 2; roof.position.y = 0.4; roof.renderOrder = 2;
   g.add(bed, roof);
+  for (const x of [-1.4, 1.4]) { // glass end walls
+    const end = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16, 0, Math.PI), roof.material);
+    end.rotation.y = Math.PI / 2; end.position.set(x, 0.4, 0); end.renderOrder = 2; g.add(end);
+  }
+  for (const x of [-1.4, -0.47, 0.47, 1.4]) { // metal hoops that hold the glass
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.03, 6, 18, Math.PI), darkMetal);
+    hoop.rotation.y = Math.PI / 2; hoop.position.set(x, 0.4, 0); g.add(hoop);
+  }
+  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.8, 6), darkMetal); ridge.rotation.z = Math.PI / 2; ridge.position.y = 1.16; g.add(ridge);
   for (let i = 0; i < 6; i++) {
     const s = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 5), new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.5, flatShading: true }));
     s.position.set(-1.1 + i * 0.44, 0.62, (i % 2) * 0.4 - 0.2); g.add(s);
@@ -242,16 +252,18 @@ lamp(-0.4, 6.4); lamp(3.2, 5.9); lamp(-0.1, 8.7); lamp(3.6, 8.3); lamp(-9.2, 4.2
 }
 
 // ---------- astronauts ----------
-// Chibi colonists in cream suits with orange trim and bubble helmets. About 1.25 tall:
+// Chibi colonists in cream suits with orange trim and clear bubble helmets, with a human face inside. About 1.3 tall:
 // they set the scale for everything else (doors, rover, dome).
 {
   const suit = new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.7 });
   const trim = new THREE.MeshStandardMaterial({ color: 0xf08a3c, roughness: 0.6 });
-  const visor = new THREE.MeshStandardMaterial({ color: 0x18233c, roughness: 0.2, emissive: 0x1d6f8f, emissiveIntensity: 0.5 });
-  const bubble = new THREE.MeshStandardMaterial({ color: 0xcfeeff, roughness: 0.05, transparent: true, opacity: 0.28 });
+  const bubble = new THREE.MeshStandardMaterial({ color: 0xdff4ff, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a1c18, roughness: 0.6 });
+  const blush = new THREE.MeshStandardMaterial({ color: 0xf08a8a, roughness: 0.8 });
+  const tone = hex => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75 });
   const cyan = new THREE.MeshStandardMaterial({ color: 0x7fe8ff, emissive: 0x3fd8ff, emissiveIntensity: 1.6 });
   const part = (g, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
-  function astronaut(x, z, facing, wave = false) {
+  function astronaut(x, z, facing, { wave = false, skin = 0xf2c9a0, hair = 0x5a3a22 } = {}) {
     const g = new THREE.Group();
     for (const sx of [-0.11, 0.11]) {
       part(g, new THREE.CapsuleGeometry(0.085, 0.16, 3, 8), suit, sx, 0.24, 0);          // legs
@@ -263,18 +275,26 @@ lamp(-0.4, 6.4); lamp(3.2, 5.9); lamp(-0.1, 8.7); lamp(3.6, 8.3); lamp(-9.2, 4.2
     part(g, new THREE.BoxGeometry(0.1, 0.06, 0.03), cyan, 0, 0.66, 0.205);                 // chest light
     part(g, new THREE.BoxGeometry(0.06, 0.1, 0.03), cyan, 0, 0.72, -0.305);                // pack light
     const armL = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, -0.27, 0.6, 0); armL.rotation.z = -0.35;
-    const armR = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, 0.27, wave ? 0.82 : 0.6, 0); armR.rotation.z = wave ? 2.5 : 0.35;
-    if (wave) armR.position.x = 0.31;
+    const armR = part(g, new THREE.CapsuleGeometry(0.07, 0.2, 3, 8), suit, wave ? 0.31 : 0.27, wave ? 0.82 : 0.6, 0); armR.rotation.z = wave ? 2.5 : 0.35;
+    part(g, new THREE.SphereGeometry(0.08, 10, 8), trim, -0.33, 0.45, 0);                   // gloves
+    part(g, new THREE.SphereGeometry(0.08, 10, 8), trim, wave ? 0.42 : 0.33, wave ? 0.98 : 0.45, 0);
     part(g, new THREE.TorusGeometry(0.2, 0.04, 6, 16), trim, 0, 0.84, 0).rotation.x = Math.PI / 2; // collar ring
-    part(g, new THREE.SphereGeometry(0.24, 16, 12), visor, 0, 1.02, 0.01);                 // dark visor inside the helmet
-    for (const sx of [-0.08, 0.08]) part(g, new THREE.SphereGeometry(0.035, 8, 6), cyan, sx, 1.04, 0.235); // friendly glowing eyes
-    const dome = part(g, new THREE.SphereGeometry(0.31, 20, 14), bubble, 0, 1.02, 0); dome.castShadow = false; dome.renderOrder = 2;
+    // a person's head inside the clear helmet: skin, hair, eyes, rosy cheeks and a smile
+    const HY = 1.02;
+    part(g, new THREE.SphereGeometry(0.215, 18, 14), tone(skin), 0, HY, 0);
+    const hairCap = part(g, new THREE.SphereGeometry(0.228, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), tone(hair), 0, HY + 0.012, -0.012); hairCap.rotation.x = -0.38;
+    for (const sx of [-0.075, 0.075]) {
+      const eye = part(g, new THREE.SphereGeometry(0.03, 10, 8), dark, sx, HY + 0.01, 0.198); eye.scale.set(1, 1.3, 0.5);
+      const cheek = part(g, new THREE.SphereGeometry(0.035, 8, 6), blush, sx * 1.65, HY - 0.055, 0.178); cheek.scale.set(1, 0.7, 0.4);
+    }
+    const smile = part(g, new THREE.TorusGeometry(0.045, 0.011, 5, 12, Math.PI), dark, 0, HY - 0.06, 0.2); smile.rotation.z = Math.PI; // arc opens upward = a smile
+    const dome = part(g, new THREE.SphereGeometry(0.31, 20, 14), bubble, 0, HY, 0); dome.castShadow = false; dome.renderOrder = 3;
     g.position.set(x, 0, z); g.rotation.y = facing;
     island.add(g);
     block(x, z, 0.4);
     return g;
   }
-  astronaut(1.9, 6.9, 0.35, true);     // waving by the airlock path
-  astronaut(8.0, 5.6, 2.2);            // checking the greenhouse
-  astronaut(-8.6, 3.0, -2.4);          // by the storage tank
+  astronaut(2.7, 8.6, 0.35, { wave: true, skin: 0xf2c9a0, hair: 0x5a3a22 });   // waving at the end of the airlock path
+  astronaut(8.0, 5.6, 2.2, { skin: 0x9c6a48, hair: 0x231a16 });                // checking the greenhouse
+  astronaut(-8.6, 3.0, -2.4, { skin: 0xe9b890, hair: 0xd8a23a });              // by the storage tank
 }
