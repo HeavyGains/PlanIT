@@ -11,12 +11,13 @@
 <canvas id="scene" aria-label="3D scene of a floating ice island with a glowing dome habitat"></canvas>
 <div class="chip">
   <h1>Glacia</h1>
-  <p>PlanIT · drag to spin, scroll or pinch to zoom</p>
+  <p id="hint">Drag to spin · pinch or scroll to zoom · two fingers (or right-drag) to slide · tap the snow to see a tile</p>
 </div>
 <div class="bar">
   <button id="spin" type="button">Pause spin</button>
+  <button id="grid" type="button" aria-pressed="false">Show grid</button>
   <button id="under" type="button">Look underneath</button>
-  <button id="front" type="button">Picture angle</button>
+  <button id="front" type="button">Home view</button>
 </div>
 <div id="err" hidden>This scene needs WebGL. Try another browser or turn on hardware acceleration.</div>
 <script type="module" src="/src/main.js"></script>
