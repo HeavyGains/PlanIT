@@ -3,3 +3,6 @@ dist/
 .vite/
 *.log
 .DS_Store
+
+# Raw source art and generated models (too big for GitHub; only slimmed game models in public/models are committed)
+models and reference art/
