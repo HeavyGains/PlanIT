@@ -11,10 +11,10 @@ import { BASE, BOUNDS } from '../world/layout.js';
 import { block } from '../grid.js';
 
 export const KINDS = {
-  ice:     { name: 'Ice field',    gives: 'water, air and ice bricks', color: 0x7fdcff },
-  vent:    { name: 'Steam vent',   gives: 'power',                     color: 0xffa24a },
-  algae:   { name: 'Algae pool',   gives: 'food',                      color: 0x6dffa0 },
-  crystal: { name: 'Glow crystals', gives: 'rare glow crystal',        color: 0xfff09a },
+  ice:     { name: 'Ice field',     gives: 'water (build a Water Station beside it) and ice bricks', color: 0x7fdcff },
+  vent:    { name: 'Steam vent',    gives: 'power (build a Geothermal Plant beside it)',           color: 0xffa24a },
+  algae:   { name: 'Algae pool',    gives: 'air (build an Air Maker beside it) and algae',         color: 0x6dffa0 },
+  crystal: { name: 'Glow crystals', gives: 'rare glow crystals',                                    color: 0xfff09a },
 };
 const ORDER = ['ice', 'vent', 'algae', 'ice', 'crystal', 'vent', 'ice', 'algae', 'crystal'];
 
