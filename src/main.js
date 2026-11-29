@@ -20,6 +20,8 @@ import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updat
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
+import { roster, addColonist, nextSpecialty, arrivalsDue, START_CREW, SPECIALTIES, NAME_IDEAS } from './game/colonists.js';
+import { arrival, startArrival, newcomerGoesIn, updateShuttle } from './world/shuttle.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
@@ -182,7 +184,25 @@ function placeAt(tile) {
   say(`The builder bot is on its way to build the ${b.name}.`, 6);
   stopPlacing();
 }
-if (TEST_MODE) { const tag = document.createElement('div'); tag.className = 'good'; tag.textContent = 'TEST'; tag.title = 'Test mode: nothing runs out'; stockBar.prepend(tag); }
+// Test mode: a TEST button in the counters. Tap it to jump the colony straight to a level, for trying later steps quickly.
+if (TEST_MODE) {
+  const tag = document.createElement('button'); tag.type = 'button'; tag.className = 'good testTag'; tag.textContent = 'TEST ▾';
+  tag.title = 'Test mode: nothing runs out. Tap for shortcuts.';
+  stockBar.prepend(tag);
+  const menu = document.createElement('div'); menu.id = 'testMenu'; menu.hidden = true;
+  menu.innerHTML = '<b>Test shortcuts</b>' + LEVELS.map((l, i) => `<button type="button" data-level="${i}">Jump to ${l.name}</button>`).join('');
+  document.body.append(menu);
+  tag.onclick = () => { menu.hidden = !menu.hidden; };
+  menu.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const level = +b.dataset.level;
+    // count every mission below that level as done, and none at or above it
+    progress.done = MISSIONS.filter(m => m.level < level).map(m => m.id);
+    progress.points = progress.done.length * POINTS_PER_MISSION;
+    progress.level = level;
+    menu.hidden = true; drawMissions();
+    say(`Test shortcut: the colony is now ${LEVELS[level].name}.${level >= 2 ? ' A shuttle will land with a new colonist.' : ''}`, 6);
+  });
+}
 // ---------- air, water and power meters ----------
 const metersEl = document.getElementById('meters');
 metersEl.innerHTML = `<div class="head">${life.colonists} colonists · changes every 10 seconds</div>` + [['air', '💨', 'Air', '#9ff5e0'], ['water', '💧', 'Water', '#6fb8ff'], ['power', '⚡', 'Power', '#ffd36a']]
@@ -247,9 +267,62 @@ work.onDeliver = ((before) => (good, amount, spot) => { progress.hauled[good] = 
 let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
-  checkMissions(); drawMissions();
+  checkMissions(); drawMissions(); checkArrivals();
 }
 drawMissions();
+
+// ---------- new colonists: a shuttle lands, she names the newcomer, they walk into the dome ----------
+const nameCard = document.createElement('div'); nameCard.id = 'nameCard'; nameCard.hidden = true;
+nameCard.setAttribute('role', 'dialog'); nameCard.setAttribute('aria-label', 'Name your new colonist');
+document.body.append(nameCard);
+let newcomerSpecialty = null;
+function showNameCard() {
+  newcomerSpecialty = nextSpecialty();
+  const sp = SPECIALTIES[newcomerSpecialty];
+  const ideas = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 3);
+  nameCard.innerHTML = `
+    <div class="big" aria-hidden="true">${sp.icon}</div>
+    <h2>A new colonist has arrived!</h2>
+    <p>They are a <b>${sp.name}</b>, who ${sp.does}.</p>
+    <label for="newName">What is their name?</label>
+    <input id="newName" type="text" maxlength="14" autocomplete="off" placeholder="Type a name">
+    <div class="ideas">${ideas.map(n => `<button type="button" class="idea">${n}</button>`).join('')}</div>
+    <button type="button" id="welcome" disabled>Welcome!</button>`;
+  nameCard.hidden = false;
+  const input = nameCard.querySelector('#newName'), ok = nameCard.querySelector('#welcome');
+  const sync = () => { ok.disabled = !input.value.trim(); };
+  input.addEventListener('input', sync);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) welcome(); });
+  nameCard.querySelectorAll('.idea').forEach(b => b.onclick = () => { input.value = b.textContent; sync(); input.focus(); });
+  ok.onclick = welcome;
+  setTimeout(() => input.focus(), 50);
+}
+function welcome() {
+  const name = nameCard.querySelector('#newName').value.trim().slice(0, 14);
+  if (!name) return;
+  nameCard.hidden = true;
+  addColonist(name, newcomerSpecialty);
+  drawMetersHead();
+  newcomerGoesIn();
+  say(`Welcome to Glacia, ${name}! The colony now has ${roster.length} colonists, so it needs a little more air and water.`, 9);
+  saveGame();
+}
+arrival.onArrive = () => showNameCard();
+// a shuttle comes whenever the colony has reached a level that brings a newcomer, and they haven't arrived yet
+function checkArrivals() {
+  if (arrival.phase !== 'idle') return;
+  if (roster.length - START_CREW < arrivalsDue(progress.level)) {
+    startArrival();
+    say('A shuttle is coming in to land at the pad! Someone new is joining the colony.', 8);
+  }
+}
+// tapping the meters header lists everyone in the colony
+function drawMetersHead() {
+  const head = metersEl.querySelector('.head');
+  head.textContent = `${roster.length} colonists · changes every 10 seconds`;
+}
+metersEl.querySelector('.head').onclick = () => say('Your colonists: ' + roster.map(c => `${c.name} (${SPECIALTIES[c.specialty].name})`).join(', ') + '.', 10);
+metersEl.querySelector('.head').title = 'Tap to see who lives in your colony';
 
 // ---------- save and load ----------
 document.getElementById('newGame').onclick = () => {
@@ -258,7 +331,7 @@ document.getElementById('newGame').onclick = () => {
 loadGame().then(({ loaded, unfinished }) => {
   for (const site of unfinished) sendBuilder(site);   // the builder bot carries on where it left off
   for (const good of Object.keys(stock)) addStock(good, 0); // refresh the counters
-  syncScout(); drawMissions();
+  syncScout(); drawMissions(); drawMetersHead();
   if (loaded) say('Welcome back! Your colony is just as you left it.', 6);
   startAutosave(10);
 });
@@ -436,6 +509,7 @@ function tick() {
   sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
   updateBuddy(t, dt * m);
   updateHauler(t, dt * m);
+  updateShuttle(t, dt * m);
   updateBuilder(t, dt * m);
   updateBuildings(t * m, dt * m);
   updateLife(dt * m);
@@ -470,4 +544,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
