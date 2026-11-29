@@ -185,3 +185,9 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   #missions .mission:nth-child(n+3) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #missions .mission.done { animation: none; } }
+/* Haul: between Build and Scout */
+#haul { background: linear-gradient(180deg, #ffd29a, #ffa24a); border-color: #fff0d6; box-shadow: 0 6px 22px rgba(255, 160, 70, 0.4); }
+.scout button.cancelSmall[hidden], #scoutCancel[hidden] { display: none; }
+.scout button.cancelSmall { min-height: 40px !important; min-width: 0 !important; padding: 6px 16px !important; font-size: 0.9rem !important; background: var(--glass) !important; color: var(--ink) !important; border: 1px solid var(--edge) !important; box-shadow: none !important; }
+/* three big buttons: a little smaller so they fit on short screens */
+@media (max-height: 820px) { .scout button { min-height: 50px; padding: 8px 18px; } .scout { gap: 6px; } }

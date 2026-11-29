@@ -14,7 +14,7 @@ import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
-import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
+import { hauler, work, sendHauler, sendHaulerRoute, canHaul, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
@@ -54,7 +54,7 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else collectFrom(t); },
+  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (placing && lastPointer !== 'touch') showGhost(t);
@@ -92,7 +92,7 @@ const left = () => spots.length - foundCount();
 const moreToFind = () => left() === 0 ? 'That is every spot on Glacia. You found them all!' : left() === 1 ? 'There is 1 more spot hidden in the fog.' : `There are ${left()} more spots hidden in the fog.`;
 // something noticed beside the path while walking
 // after finding something you can haul, say how
-const haulTip = list => list.some(s => goodFor(s.kind)) ? ' Tap a spot to send the hauler bot to collect from it.' : '';
+const haulTip = list => list.some(s => goodFor(s.kind)) ? ' Press Haul to send the hauler bot to collect from it.' : '';
 scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}!${haulTip([spot])} ${moreToFind()}`, 8); };
 scout.onChange = state => {
   syncScout();
@@ -119,21 +119,6 @@ onStockChange(good => {
   const el = stockCount[good]; el.querySelector('.n').textContent = TEST_MODE ? '∞' : stock[good];
   el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 450);
 });
-// tap a found spot and the hauler bot goes to collect from it; tap more spots to add them to its list
-function collectFrom(tile) {
-  const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
-  if (!spot) return;
-  if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
-  const what = GOODS[goodFor(spot.kind)].label.toLowerCase(), where = KINDS[spot.kind].name.toLowerCase();
-  const result = sendHauler(spot);
-  if (result === 'started') say(`The hauler bot is off to collect ${what} from the ${where}.`, 5);
-  else if (result === 'queued') say(`Added to the hauler's list: ${what}. ${work.queue.length} ${work.queue.length === 1 ? 'job' : 'jobs'} waiting.`, 5);
-  else if (result === 'duplicate') say('The hauler bot already has that spot on its list.', 4);
-  else if (result === 'full') say(`The hauler's list is full (${MAX_JOBS} jobs). Let it finish a few first.`, 5);
-  else say('The hauler bot cannot reach that spot.', 4);
-}
-work.onDeliver = (good, amount) => say(`Delivered! +${amount} ${GOODS[good].label} ${GOODS[good].icon}${work.queue.length ? ` · ${work.queue.length} more to fetch` : ''}`, 5);
-
 // ---------- building ----------
 const buildBtn = document.getElementById('build'), buildMenu = document.getElementById('buildMenu');
 let placing = null;        // the building type being placed, or null
@@ -162,7 +147,7 @@ function renderBuildMenu() {
         // say exactly what is missing and where it comes from
         const short = Object.entries(b.cost).filter(([good, n]) => stock[good] < n);
         const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
-        const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (tap ${where[good]} you have found to send the hauler bot)`);
+        const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (press Haul, then tap ${where[good]})`);
         say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
       }
       placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
@@ -179,6 +164,7 @@ function stopPlacing() { placing = null; armed = null; ghost.visible = false; sh
 buildBtn.onclick = () => {
   if (placing) { stopPlacing(); toast.hidden = true; return; }
   if (choosing) setChoosing(false);
+  if (hauling) setHauling(false);
   buildMenu.hidden = !buildMenu.hidden;
   if (!buildMenu.hidden) renderBuildMenu();
   syncBuild();
@@ -310,7 +296,7 @@ function redrawMarkers() {
 function clearMarkers() { while (markers.length) island.remove(markers.pop()); }
 function dropMarker(i) { if (markers[i]) markers[i].visible = false; } // a stop's marker disappears once it has been scanned
 function setChoosing(on) {
-  if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); }
+  if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); if (hauling) setHauling(false); }
   choosing = on; stops.length = 0; redrawMarkers();
   if (!on) aim.visible = false;
   if (on) say(`Tap up to ${MAX_STOPS} places on the snow for your buddy to scout. The ring shows how far it can scan.`, 12);
@@ -336,6 +322,89 @@ scoutBtn.onclick = () => {
   else if (canScout()) setChoosing(true);
 };
 cancelBtn.onclick = () => { setChoosing(false); toast.hidden = true; };
+
+// ---------- hauling: press Haul, tap up to 3 found spots, then Go! ----------
+// The hauler drives to each spot in turn, loads up, and brings it all home in one trip.
+const haulBtn = document.getElementById('haul');
+const haulCancel = document.createElement('button');
+haulCancel.type = 'button'; haulCancel.className = 'cancelSmall'; haulCancel.textContent = 'Cancel'; haulCancel.hidden = true;
+haulBtn.before(haulCancel);
+let hauling = false;            // true while the player is picking spots to haul from
+const haulStops = [];           // the spots picked so far
+const haulMarks = [];           // numbered rings over them
+const haulRings = [];           // soft rings over every spot that can be hauled from, while picking
+const haulRingMat = new THREE.MeshBasicMaterial({ color: 0xffb46a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+const haulable = () => spots.filter(s => s.found && goodFor(s.kind));
+function drawHaulMarks() {
+  while (haulMarks.length) island.remove(haulMarks.pop());
+  while (haulRings.length) island.remove(haulRings.pop());
+  if (!hauling) return;
+  for (const s of haulable()) {
+    const r = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.25, 40), haulRingMat); r.rotation.x = -Math.PI / 2;
+    r.position.set(s.x, 0.15, s.z); r.renderOrder = 9; island.add(r); haulRings.push(r);
+  }
+  haulStops.forEach((s, i) => { const sp = numberSprite(i + 1); sp.position.set(s.x, 3.2, s.z); island.add(sp); haulMarks.push(sp); });
+}
+function syncHaul() {
+  haulBtn.disabled = work.state !== 'idle' && !hauling;
+  const busy = { fetch: 'Hauling…', load: 'Loading…', carry: 'Bringing it home…', unload: 'Unloading…' };
+  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Cancel') : work.state === 'idle' ? 'Haul' : busy[work.state];
+  haulBtn.classList.toggle('ready', hauling && haulStops.length > 0);
+  haulBtn.classList.toggle('choosing', hauling && !haulStops.length);
+  haulCancel.hidden = !(hauling && haulStops.length);
+}
+function setHauling(on, first = null) {
+  if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); if (choosing) setChoosing(false); }
+  hauling = on; haulStops.length = 0;
+  if (on && !haulable().length) { hauling = false; say('Nothing to haul yet. Scout first to find an ice field, an algae pool or glow crystals.', 8); }
+  else if (on) {
+    if (first) haulStops.push(first);
+    say(first ? `${KINDS[first.kind].name} picked. Tap up to ${MAX_HAUL - 1} more glowing spots, or press Go!` : `Tap up to ${MAX_HAUL} of the glowing spots to haul from, then press Go!`, 10);
+  }
+  drawHaulMarks(); syncHaul();
+}
+function addHaulStop(tile) {
+  const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
+  if (!spot) { say('Tap one of the glowing spots.', 4); return; }
+  if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
+  const i = haulStops.indexOf(spot);
+  if (i >= 0) { haulStops.splice(i, 1); drawHaulMarks(); syncHaul(); return; } // tap again to take it off
+  const from = haulStops.length ? haulStops[haulStops.length - 1] : haulerAt();
+  if (!haulerCanReach(from, spot)) { say('The hauler bot cannot reach that spot.', 4); return; }
+  haulStops.push(spot); drawHaulMarks(); syncHaul();
+  if (haulStops.length >= MAX_HAUL) haulGo();
+  else say(`${KINDS[spot.kind].name} picked. Tap another glowing spot, or press Go!`, 8);
+}
+function haulGo() {
+  const list = [...haulStops];
+  hauling = false; haulStops.length = 0; drawHaulMarks();
+  if (!sendHaulerRoute(list)) { say('The hauler bot cannot get there. Try other spots.', 5); syncHaul(); return; }
+  if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); }
+  say(`The hauler bot is off to ${list.length === 1 ? 'the ' + KINDS[list[0].kind].name.toLowerCase() : list.length + ' spots'}. It will bring everything home in one trip.`, 6);
+  syncHaul();
+}
+haulBtn.onclick = () => {
+  if (hauling) { if (haulStops.length) haulGo(); else { setHauling(false); toast.hidden = true; } }
+  else if (canHaul()) setHauling(true);
+};
+haulCancel.onclick = () => { setHauling(false); toast.hidden = true; };
+// tapping a found spot outside any mode is a shortcut: it starts a haul with that spot picked
+function collectFrom(tile) {
+  const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
+  if (!spot) return;
+  if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
+  if (!canHaul()) { say('The hauler bot is busy. Wait until it is home again.', 4); return; }
+  setHauling(true, spot);
+}
+work.onChange = () => syncHaul();
+work.onTripDone = cargo => {
+  const sum = {};
+  for (const c of cargo) sum[c.good] = (sum[c.good] || 0) + c.amount;
+  say('Delivered! ' + Object.entries(sum).map(([g, n]) => `+${n} ${GOODS[g].label} ${GOODS[g].icon}`).join('  '), 6);
+};
+syncHaul();
+
+
 // the camera follows the buddy on its trip, until you take over by dragging
 canvas.addEventListener('pointerdown', () => { follow = false; });
 syncScout();
@@ -401,4 +470,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
