@@ -17,7 +17,7 @@ import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from '.
 import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
-import { GOODS, stock, onStockChange, goodFor, addStock } from './game/inventory.js';
+import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
 import { shards, sparkles } from './world/ambient.js';
@@ -103,11 +103,11 @@ scout.onChange = state => {
 const stockBar = document.getElementById('stock'), stockCount = {};
 for (const [good, g] of Object.entries(GOODS)) {
   const el = document.createElement('div'); el.className = 'good'; el.title = g.label;
-  el.innerHTML = `<span class="icon" aria-hidden="true">${g.icon}</span><span class="n" aria-label="${g.label}">0</span>`;
+  el.innerHTML = `<span class="icon" aria-hidden="true">${g.icon}</span><span class="n" aria-label="${g.label}">${TEST_MODE ? '∞' : 0}</span>`;
   stockBar.append(el); stockCount[good] = el;
 }
 onStockChange(good => {
-  const el = stockCount[good]; el.querySelector('.n').textContent = stock[good];
+  const el = stockCount[good]; el.querySelector('.n').textContent = TEST_MODE ? '∞' : stock[good];
   el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 450);
 });
 // tap a found spot and the hauler bot goes to collect from it; tap more spots to add them to its list
@@ -146,7 +146,7 @@ function renderBuildMenu() {
   for (const [type, b] of Object.entries(BUILDINGS)) {
     const ok = canAfford(type);
     const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
-    const costs = Object.entries(b.cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${stock[good]}/${n}</span>`).join('');
+    const costs = Object.entries(b.cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
     card.innerHTML = `<span class="pic" aria-hidden="true">${b.icon}</span><span class="txt"><b>${b.name}</b><small>${b.blurb}</small><span class="costs">${costs}</span></span>`;
     card.onclick = () => {
       if (!canAfford(type)) { say(`Not enough yet for the ${b.name}. Send the hauler bot to collect more.`, 5); return; }
@@ -180,6 +180,7 @@ function placeAt(tile) {
   say(`The builder bot is on its way to build the ${b.name}.`, 6);
   stopPlacing();
 }
+if (TEST_MODE) { const tag = document.createElement('div'); tag.className = 'good'; tag.textContent = 'TEST'; tag.title = 'Test mode: nothing runs out'; stockBar.prepend(tag); }
 crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}`, 12);
 
 // Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
