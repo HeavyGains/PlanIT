@@ -14,6 +14,7 @@ const HEIGHT = 0.8;      // metres: about knee-high to a colonist (the model its
 const SPEED = 4.6;       // metres per second at a trot
 const SCAN_TIME = 3.2;   // seconds spent scanning
 export const SCAN_RANGE = 8;   // metres: how far the scanner reaches around the buddy
+const TRAIL_RANGE = 4;         // metres: how much it notices to each side simply by walking past
 
 export const buddy = new THREE.Group();
 const parts = {};        // name -> { node, rest position/rotation }
@@ -52,7 +53,7 @@ const rings = [0, 1, 2].map(() => {
 
 // ---------- scouting ----------
 // state: 'idle' | 'out' | 'scan' | 'back'
-export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], cleared: 0 };
+export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], cleared: 0, onFind: null };
 const setState = s => { scout.state = s; scout.onChange && scout.onChange(s); };
 
 export const canScout = () => scout.state === 'idle';
@@ -79,7 +80,17 @@ function walk(dt) {
     buddy.rotation.y += diff * Math.min(1, dt * 9);
     step = 0;
   }
+  lookAround();
   return scout.seg >= scout.path.length;
+}
+// As it walks, the buddy clears a narrow trail through the fog and notices anything right beside its path.
+const trail = { x: Infinity, z: Infinity };
+function lookAround() {
+  const x = buddy.position.x, z = buddy.position.z;
+  if (Math.hypot(x - trail.x, z - trail.z) < 1) return; // once per metre is plenty
+  trail.x = x; trail.z = z;
+  clearFog(x, z, TRAIL_RANGE, 0.4);
+  for (const s of spots) if (!s.found && Math.hypot(s.x - x, s.z - z) <= TRAIL_RANGE) { reveal(s); scout.onFind && scout.onFind(s); }
 }
 const turnToward = (angle, dt) => { const diff = Math.atan2(Math.sin(angle - buddy.rotation.y), Math.cos(angle - buddy.rotation.y)); buddy.rotation.y += diff * Math.min(1, dt * 5); };
 

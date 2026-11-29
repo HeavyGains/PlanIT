@@ -87,6 +87,8 @@ function hintToward(from) {
   const d = Math.hypot(near.x - from.x, near.z - from.z);
   return `Nothing here, but the antenna is twitching. Try ${d < 16 ? 'a little' : 'farther'} to the ${dir}.`;
 }
+// something noticed beside the path while walking
+scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}!`, 6); };
 scout.onChange = state => {
   syncScout();
   if (state === 'out') say('Your buddy is on its way. Watch it go!', 5);
