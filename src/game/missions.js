@@ -5,6 +5,7 @@ import { spots } from './resources.js';
 import { placed } from './buildings.js';
 import { life } from './life.js';
 import { roster } from './colonists.js';
+import { haulers } from '../world/hauler.js';
 
 const found = kind => spots.filter(s => s.found && (!kind || s.kind === kind)).length;
 const built = type => placed.filter(p => p.state === 'done' && p.type === type).length;
@@ -55,6 +56,8 @@ export const MISSIONS = [
     hint: 'With more colonists, one Air Maker is not quite enough. Find another algae pool and build beside it.' },
   { id: 'water2',  level: 2, text: 'Build a second Water Station',      goal: 2,  count: () => built('waterStation'),
     hint: 'More colonists drink more water. Find another ice field and build a Water Station beside it.' },
+  { id: 'hauler2', level: 2, text: 'Build a second hauler bot',         goal: 2,  count: () => haulers.length,
+    hint: 'Press Build and choose Hauler Bot. It needs a glow crystal for its little computer. Then two hauling trips can run at once!' },
   { id: 'explore2', level: 2, text: 'Discover spots all over the island', goal: 11, count: () => found(),
     hint: 'There are still spots hidden in the fog. Send your buddy on long scouting runs to the far edges.' },
 ];
