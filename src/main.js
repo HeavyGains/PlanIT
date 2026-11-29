@@ -57,7 +57,7 @@ initGrid({
   onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
-    if (placing && lastPointer === 'mouse') showGhost(t);
+    if (placing && lastPointer !== 'touch') showGhost(t);
     if (!t) { hint.textContent = hintText; return; }
     // tapping a found resource spot says what it is and what it gives
     const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
@@ -180,7 +180,8 @@ function placeAt(tile) {
   const check = showGhost(tile), b = BUILDINGS[placing];
   if (!check.ok) { armed = null; say(check.why, 5); return; }
   // with a finger there is no hover, so the first tap shows the outline and the second tap confirms
-  if (lastPointer !== 'mouse' && armed !== tile) { armed = tile; say(`Tap again to build the ${b.name} here.`, 6); return; }
+  // with a finger there is no hover, so the first tap shows the outline and the second tap confirms; a mouse or pen just clicks
+  if (lastPointer === 'touch' && armed !== tile) { armed = tile; say(`Tap again to build the ${b.name} here.`, 6); return; }
   const site = place(placing, tile);
   if (!site) { say('That did not work. Try another place.', 4); return; }
   sendBuilder(site);
