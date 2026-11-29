@@ -58,24 +58,32 @@ export function sourceFor(type, x, z) {
 }
 export const canAfford = type => Object.entries(BUILDINGS[type].cost).every(([good, n]) => stock[good] >= n);
 
-// ---------- utility hub: where every conduit ends, on the dome's east side ----------
-export const HUB = { x: BASE.x + 7.7, z: BASE.z + 1.2 };
-{
+// ---------- utility hubs: three inputs round the dome, where conduits end ----------
+// East, north and west of the dome (the airlock faces south-east, the storage tank sits south-west).
+// A conduit always runs to whichever hub is nearest, so the routes stay short and tidy.
+export const HUBS = [[7.7, 1.2], [0.6, -7.7], [-8.4, -4.2]].map(([dx, dz]) => ({ x: BASE.x + dx, z: BASE.z + dz }));
+export const HUB = HUBS[0]; // (kept for anything that still wants "the" hub)
+for (const hub of HUBS) {
   const g = new THREE.Group();
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
   add(new RoundedBoxGeometry(1.1, 0.9, 1.1, 3, 0.1), paintedMetal, 0, 0.45, 0);
   add(new RoundedBoxGeometry(1.2, 0.12, 1.2, 2, 0.04), darkMetal, 0, 0.06, 0);
-  add(new THREE.CylinderGeometry(0.2, 0.2, 1.3, 12), metal, -0.75, 0.75, -0.1).rotation.z = Math.PI / 2;      // feed pipe into the dome
+  // feed pipe into the dome, long enough to reach the dome's footing (about 6.3 m from its centre)
+  const reach = Math.max(0.8, Math.hypot(hub.x - BASE.x, hub.z - BASE.z) - 6.3 - 0.5 + 0.3);
+  add(new THREE.CylinderGeometry(0.2, 0.2, reach, 12), metal, -0.55 - reach / 2 + 0.1, 0.75, -0.1).rotation.z = Math.PI / 2;
   const lightMat = new THREE.MeshStandardMaterial({ color: 0x8ff3ff, emissive: 0x3fd8ff, emissiveIntensity: 1.4 });
   for (const [x, z, ry] of [[0.56, 0, 0], [0, 0.56, Math.PI / 2], [0, -0.56, Math.PI / 2]]) { // glowing sockets on three sides
     const ring = add(new THREE.TorusGeometry(0.16, 0.045, 6, 14), darkMetal, x, 0.3, z); ring.rotation.y = ry + Math.PI / 2;
-    const glow = add(new THREE.CircleGeometry(0.13, 12), lightMat, x * 1.01, 0.3, z * 1.01); glow.rotation.y = ry + (x ? Math.PI / 2 : z > 0 ? 0 : Math.PI) - (x ? 0 : Math.PI / 2);
-    glow.lookAt(g.position.x + x * 4, 0.3, g.position.z + z * 4);
+    const glow = add(new THREE.CircleGeometry(0.13, 12), lightMat, x * 1.01, 0.3, z * 1.01);
+    glow.lookAt(x * 4, 0.3, z * 4);
   }
   add(new THREE.BoxGeometry(0.5, 0.1, 0.03), lightMat, 0, 0.78, 0.56);
-  g.position.set(HUB.x, 0, HUB.z);
+  // turn it so the feed pipe (its -x side) points at the dome
+  const ux = BASE.x - hub.x, uz = BASE.z - hub.z, l = Math.hypot(ux, uz);
+  g.rotation.y = Math.atan2(uz / l, -ux / l);
+  g.position.set(hub.x, 0, hub.z);
   island.add(g);
-  block(HUB.x, HUB.z, 0.75, 'hub');
+  block(hub.x, hub.z, 0.75, 'hub');
 }
 
 // ---------- building models (stand-ins made from simple shapes) ----------
@@ -185,9 +193,15 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 function routeConduit(footprint) {
   const inFoot = new Set(footprint.map(t => t.i + ',' + t.j));
   const usable = t => !!t && (t.walk || t.conduit) && !inFoot.has(t.i + ',' + t.j);
-  const hubTile = tileIJ(Math.floor(HUB.x / TILE), Math.floor(HUB.z / TILE));
-  const goals = new Set();
-  for (const [di, dj] of DIR4) { const t = hubTile && tileIJ(hubTile.i + di, hubTile.j + dj); if (usable(t)) goals.add(t); }
+  const goals = new Map(); // tile beside a hub -> that hub
+  for (const hub of HUBS) {
+    // any free tile right up against the hub (the hub itself covers a couple of tiles, so look in a small square round it)
+    const ci = Math.floor(hub.x / TILE), cj = Math.floor(hub.z / TILE);
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+      const t = tileIJ(ci + di, cj + dj);
+      if (usable(t) && Math.hypot(t.x - hub.x, t.z - hub.z) < 1.9 && !goals.has(t)) goals.set(t, hub);
+    }
+  }
   const starts = [];
   for (const f of footprint) for (const [di, dj] of DIR4) { const t = tileIJ(f.i + di, f.j + dj); if (usable(t) && !starts.includes(t)) starts.push(t); }
   if (!goals.size || !starts.length) return null;
@@ -209,6 +223,7 @@ function routeConduit(footprint) {
   if (!end) return null;
   const run = [];
   for (let t = end; t; t = came.get(t)) run.unshift(t);
+  run.hub = goals.get(end); // which hub this conduit plugs into
   return run;
 }
 // A conduit is drawn as a low casing with a glowing line along the top. Segments are revealed one by one as it is laid.
@@ -217,7 +232,7 @@ const conduitGlows = [];
 function conduitMesh(run, footprintCentre, color) {
   const g = new THREE.Group(), glow = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.0 });
   conduitGlows.push(glow);
-  const pts = [{ x: footprintCentre.x, z: footprintCentre.z }, ...run.map(t => ({ x: t.x, z: t.z })), { x: HUB.x, z: HUB.z }];
+  const pts = [{ x: footprintCentre.x, z: footprintCentre.z }, ...run.map(t => ({ x: t.x, z: t.z })), { x: run.hub.x, z: run.hub.z }];
   const segs = [];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.z - a.z), seg = new THREE.Group();
