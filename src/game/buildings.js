@@ -276,10 +276,10 @@ export function checkPlace(type, tile) {
 }
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
-export function place(type, tile) {
+export function place(type, tile, { restoring = false } = {}) {
   const check = checkPlace(type, tile);
-  if (!check.ok || !canAfford(type)) return null;
-  for (const [good, n] of Object.entries(BUILDINGS[type].cost)) addStock(good, -n);
+  if (!check.ok || (!restoring && !canAfford(type))) return null;
+  if (!restoring) for (const [good, n] of Object.entries(BUILDINGS[type].cost)) addStock(good, -n);
   const c = footprintCentre(type, tile);
   for (const t of check.footprint) { t.open = false; t.walk = false; refreshTile(t); }
   for (const t of check.run) { t.open = false; t.conduit = true; refreshTile(t); }  // still fine to drive over
@@ -287,8 +287,21 @@ export function place(type, tile) {
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   island.add(group);
   if (check.source) check.source.usedBy = type; // one machine per spot
-  const site = { type, x: c.x, z: c.z, group, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
+  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
+  return site;
+}
+
+// Put a saved building back (already paid for). If it was finished, it appears finished, conduit and all.
+export function restoreBuilding(type, tile, done) {
+  const site = place(type, tile, { restoring: true });
+  if (!site) return null;
+  if (done) {
+    site.state = 'done'; site.progress = 1;
+    site.group.visible = true; site.group.scale.set(1, 1, 1);
+    for (const seg of site.conduit.segs) seg.visible = true;
+    if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
+  }
   return site;
 }
 

@@ -1,0 +1,62 @@
+// Saving and loading the colony. It saves itself every few seconds and whenever the page is closed or hidden,
+// into the browser's own storage on this device. (A tablet and a PC each keep their own colony.)
+// Test mode (?test) keeps a separate save, so testing never touches the real colony.
+import { stock, TEST_MODE } from './inventory.js';
+import { life } from './life.js';
+import { spots, revealNow } from './resources.js';
+import { placed, restoreBuilding } from './buildings.js';
+import { fogSnapshot, fogRestore } from './fog.js';
+import { grid } from '../grid.js';
+
+const KEY = TEST_MODE ? 'planit-test-save-v1' : 'planit-save-v1';
+const VERSION = 1;
+let enabled = true; // switched off while starting a new game, so the old colony is not saved back
+
+function snapshot() {
+  return {
+    v: VERSION, savedAt: Date.now(),
+    stock: { ...stock },
+    life: { air: life.air, water: life.water, battery: life.battery },
+    found: spots.map((s, i) => (s.found ? i : -1)).filter(i => i >= 0),
+    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done' })),
+    fog: fogSnapshot(),
+  };
+}
+
+export function saveGame() {
+  if (!enabled) return false;
+  try { localStorage.setItem(KEY, JSON.stringify(snapshot())); return true; }
+  catch (e) { console.warn('Could not save the colony', e); return false; }
+}
+
+// Load the saved colony, if there is one. Returns a promise of { loaded, unfinished } where
+// `unfinished` lists building sites that still need the builder bot.
+export async function loadGame() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { data = null; }
+  if (!data || data.v !== VERSION) return { loaded: false, unfinished: [] };
+  if (data.fog) await fogRestore(data.fog);                       // explored ground first: buildings need it
+  for (const i of data.found || []) if (spots[i]) revealNow(spots[i]);
+  if (!TEST_MODE && data.stock) Object.assign(stock, data.stock);
+  if (data.life) Object.assign(life, data.life);
+  const unfinished = [];
+  for (const b of data.buildings || []) {
+    const tile = grid.byKey.get(b.i + ',' + b.j);
+    const site = tile && restoreBuilding(b.type, tile, b.done);
+    if (site && !b.done) unfinished.push(site);
+  }
+  return { loaded: true, unfinished };
+}
+
+// Start over: forget the saved colony and reload the page.
+export function newGame() {
+  enabled = false;
+  try { localStorage.removeItem(KEY); } catch (e) { /* nothing saved */ }
+  location.reload();
+}
+
+export function startAutosave(seconds = 10) {
+  setInterval(saveGame, seconds * 1000);
+  addEventListener('pagehide', saveGame);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
+}
