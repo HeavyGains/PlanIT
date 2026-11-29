@@ -53,7 +53,7 @@ const rings = [0, 1, 2].map(() => {
 
 // ---------- scouting ----------
 // state: 'idle' | 'out' | 'scan' | 'back'
-export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], cleared: 0, onFind: null };
+export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], tripFound: [], cleared: 0, onFind: null };
 const setState = s => { scout.state = s; scout.onChange && scout.onChange(s); };
 
 export const canScout = () => scout.state === 'idle';
@@ -63,7 +63,7 @@ export function startScoutAt(x, z) {
   if (!canScout()) return false;
   const path = findPath(buddy.position.x, buddy.position.z, x, z);
   if (!path) return false; // nowhere to stand near there
-  scout.path = path; scout.seg = 1;
+  scout.path = path; scout.seg = 1; scout.tripFound = [];
   setState('out');
   return true;
 }
@@ -90,7 +90,7 @@ function lookAround() {
   if (Math.hypot(x - trail.x, z - trail.z) < 1) return; // once per metre is plenty
   trail.x = x; trail.z = z;
   clearFog(x, z, TRAIL_RANGE * 1.3, 0.6); // drawn a little wide because the outer part fades out
-  for (const s of spots) if (!s.found && Math.hypot(s.x - x, s.z - z) <= TRAIL_RANGE) { reveal(s); scout.onFind && scout.onFind(s); }
+  for (const s of spots) if (!s.found && Math.hypot(s.x - x, s.z - z) <= TRAIL_RANGE) { reveal(s); scout.tripFound.push(s); scout.onFind && scout.onFind(s); }
 }
 const turnToward = (angle, dt) => { const diff = Math.atan2(Math.sin(angle - buddy.rotation.y), Math.cos(angle - buddy.rotation.y)); buddy.rotation.y += diff * Math.min(1, dt * 5); };
 
@@ -119,7 +119,8 @@ export function updateBuddy(t, dt) {
     const due = Math.floor((scout.timer - SCAN_TIME * 0.45) / (SCAN_TIME * 0.18)) + 1;
     while (scout.revealed < Math.min(due, scout.targets.length)) reveal(scout.targets[scout.revealed++]);
     if (scout.timer >= SCAN_TIME) {
-      scout.targets.forEach(reveal); scout.lastFound = scout.targets;
+      scout.targets.forEach(reveal);
+      scout.lastFound = [...scout.tripFound, ...scout.targets]; // everything found so far on this trip, on the walk or in the scan
       clearFog(buddy.position.x, buddy.position.z, SCAN_RANGE * 1.3);
       scout.scannedAt = { x: buddy.position.x, z: buddy.position.z };
       rings.forEach(r => { r.visible = false; });

@@ -72,31 +72,24 @@ const scoutBtn = document.getElementById('scout'), foundLabel = document.getElem
 let toastTimer = 0, follow = false;
 function say(text, seconds = 6) { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, seconds * 1000); }
 function syncScout() {
-  foundLabel.textContent = `Spots found: ${foundCount()}`;
+  foundLabel.textContent = left() ? `Found ${foundCount()} of ${spots.length} spots · ${left()} still hidden` : `All ${spots.length} spots found!`;
   scoutBtn.disabled = scout.state !== 'idle';
   scoutBtn.textContent = choosing ? 'Cancel' : scout.state === 'idle' ? 'Scout' : scout.state === 'scan' ? 'Scanning…' : scout.state === 'out' ? 'Scouting…' : 'Coming home…';
   scoutBtn.classList.toggle('choosing', choosing);
 }
-// which way to the nearest spot still hidden, in plain words (north is the far side of the island from the home view)
-function hintToward(from) {
-  const hidden = spots.filter(s => !s.found);
-  if (!hidden.length) return 'There is nothing left to find. You have found everything!';
-  const near = hidden.reduce((a, b) => Math.hypot(a.x - from.x, a.z - from.z) < Math.hypot(b.x - from.x, b.z - from.z) ? a : b);
-  const words = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
-  const dir = words[Math.round(Math.atan2(near.z - from.z, near.x - from.x) / (Math.PI / 4) + 8) % 8];
-  const d = Math.hypot(near.x - from.x, near.z - from.z);
-  return `Nothing here, but the antenna is twitching. Try ${d < 16 ? 'a little' : 'farther'} to the ${dir}.`;
-}
+// How many spots are still out there. No clues about where: finding them is the fun part.
+const left = () => spots.length - foundCount();
+const moreToFind = () => left() === 0 ? 'That is every spot on Glacia. You found them all!' : left() === 1 ? 'There is 1 more spot hidden in the fog.' : `There are ${left()} more spots hidden in the fog.`;
 // something noticed beside the path while walking
-scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}!`, 6); };
+scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}! ${moreToFind()}`, 7); };
 scout.onChange = state => {
   syncScout();
   if (state === 'out') say('Your buddy is on its way. Watch it go!', 5);
   if (state === 'scan') say('Scanning under the snow…', 4);
   if (state === 'back') {
     const names = scout.lastFound.map(s => KINDS[s.kind].name);
-    if (!names.length) say(hintToward(scout.scannedAt), 9);
-    else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}!`, 8);
+    if (!names.length) say(left() ? `Nothing under the snow here. ${moreToFind()} Try somewhere new!` : moreToFind(), 9);
+    else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}! ${moreToFind()}`, 9);
   }
   if (state === 'idle') follow = false;
 };
