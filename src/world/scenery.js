@@ -21,8 +21,9 @@ function free(x, z, r, { rimMax = 0.9, baseClear = BASE.clearRadius } = {}) {
   return !taken.some(t => Math.hypot(x - t.x, z - t.z) < t.r + r + 0.6);
 }
 // Try random spots until one is free. `pick` returns a candidate [x, z].
-function findSpot(r, pick, opts) {
-  for (let i = 0; i < 60; i++) { const [x, z] = pick(); if (free(x, z, r, opts)) { taken.push({ x, z, r }); return [x, z]; } }
+export const claimSpot = (r, pick, opts) => findSpot(r, pick, opts, 600); // other files (resource spots) reserve ground the same way
+function findSpot(r, pick, opts, tries = 60) {
+  for (let i = 0; i < tries; i++) { const [x, z] = pick(); if (free(x, z, r, opts)) { taken.push({ x, z, r }); return [x, z]; } }
   return null;
 }
 const anywhere = () => [sr(-BOUNDS.x, BOUNDS.x), sr(-BOUNDS.z, BOUNDS.z)];
