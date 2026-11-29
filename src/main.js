@@ -151,7 +151,7 @@ function renderBuildMenu() {
     card.onclick = () => {
       if (!canAfford(type)) { say(`Not enough yet for the ${b.name}. Send the hauler bot to collect more.`, 5); return; }
       placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
-      say(`Place the ${b.name} inside one of the glowing rings. Blue means it fits.`, 10);
+      say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.` : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
     };
     buildMenu.append(card);
   }
