@@ -17,6 +17,7 @@ import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from '.
 import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
+import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
@@ -181,6 +182,34 @@ function placeAt(tile) {
   stopPlacing();
 }
 if (TEST_MODE) { const tag = document.createElement('div'); tag.className = 'good'; tag.textContent = 'TEST'; tag.title = 'Test mode: nothing runs out'; stockBar.prepend(tag); }
+// ---------- air, water and power meters ----------
+const metersEl = document.getElementById('meters');
+metersEl.innerHTML = `<div class="head">${life.colonists} colonists · changes every 10 seconds</div>` + [['air', '💨', 'Air', '#9ff5e0'], ['water', '💧', 'Water', '#6fb8ff'], ['power', '⚡', 'Power', '#ffd36a']]
+  .map(([k, icon, label, color]) => `<div class="row" data-k="${k}" title="${label}"><span class="icon" aria-hidden="true">${icon}</span><span class="name">${label}</span><span class="bar" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"><span class="fill" style="background:${color}"></span></span><span class="rate"></span></div>`).join('');
+const meterRow = k => metersEl.querySelector(`[data-k="${k}"]`);
+function drawMeter(k, level, rate, text) {
+  const row = meterRow(k), pct = Math.round(level * 100);
+  row.querySelector('.fill').style.width = pct + '%';
+  row.querySelector('.bar').setAttribute('aria-valuenow', pct);
+  const r = row.querySelector('.rate'); r.textContent = text;
+  r.className = 'rate ' + (rate > 0.005 ? 'up' : rate < -0.005 ? 'down' : 'flat');
+  row.classList.toggle('low', level < 0.25 && rate < 0);
+}
+// a rate per second, shown as the change over 10 seconds (so kids see whole numbers): +1, −3, 0
+const signed = n => (n > 0.005 ? '+' : n < -0.005 ? '−' : '') + Math.round(Math.abs(n * 10));
+let meterClock = 0;
+function updateMeters(dt) {
+  meterClock += dt; if (meterClock < 0.25) return; meterClock = 0;
+  // rates are shown per 10 seconds so they read as whole numbers for kids
+  drawMeter('air', life.air / TANK, life.airRate, signed(life.airRate));
+  drawMeter('water', life.water / TANK, life.waterRate, signed(life.waterRate));
+  const spare = life.powerMade - life.powerNeeded;
+  // the power bar is the battery; the number is power made against power needed
+  drawMeter('power', life.battery / BATTERY, spare, `${Math.round(life.powerMade * 10) / 10} / ${life.powerNeeded}`);
+  meterRow('power').title = `Power: making ${Math.round(life.powerMade * 10) / 10}, needing ${life.powerNeeded}. The bar is the battery.`;
+}
+life.onWarn = text => say(text, 8);
+
 crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}`, 12);
 
 // Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
@@ -230,6 +259,8 @@ function tick() {
   updateHauler(t, dt * m);
   updateBuilder(t, dt * m);
   updateBuildings(t * m, dt * m);
+  updateLife(dt * m);
+  updateMeters(dt);
   updateResources(t * m, dt);
   updateFog(t * m);
   if (follow) { // glide the view along with the buddy
@@ -259,4 +290,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings }; // handy for testing from the browser console
+window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console

@@ -1,0 +1,75 @@
+// Keeping the colony alive: air, water and power.
+//
+// Colonists breathe air and drink water at a steady rate. Air Makers and Water Stations refill the tanks,
+// but only while they have power. Power comes from solar panels and geothermal plants; the landing pod's
+// battery covers any shortfall until it runs flat, and stores any spare power. When there isn't enough,
+// the newest machines pause first. Nothing ever dies: a low tank just brings a friendly warning.
+import { placed } from './buildings.js';
+
+export const COLONISTS = 3;
+export const TANK = 100;               // size of the air and water tanks
+export const BATTERY = 240;            // how much power the landing pod's battery holds
+const USE = { air: 0.1, water: 0.1 };  // per colonist per second
+const MAKE = { airMaker: 0.4, waterStation: 0.4 }; // per running machine per second (enough for 4 colonists)
+export const POWER_USE = { dome: 2, airMaker: 2, waterStation: 2, greenhouse: 1, solar: 0, geothermal: 0 };
+export const POWER_MAKE = { solar: 1.5, geothermal: 8 };
+
+export const life = {
+  colonists: COLONISTS,
+  air: 70, water: 70, battery: BATTERY,     // tank levels
+  airRate: 0, waterRate: 0,                 // change per second right now (+ filling, − emptying)
+  powerMade: 0, powerUsed: 0, powerNeeded: 0,
+  onWarn: null,                              // (text) => void, for friendly warnings
+};
+
+const warnedAt = {};
+function warn(key, text, every = 40) {
+  const now = performance.now() / 1000;
+  if (warnedAt[key] && now - warnedAt[key] < every) return;
+  warnedAt[key] = now;
+  life.onWarn && life.onWarn(text);
+}
+
+export function updateLife(dt) {
+  const running = placed.filter(p => p.state === 'done');
+  // ---- power ----
+  let made = 0;
+  for (const p of running) made += POWER_MAKE[p.type] || 0;
+  const users = running.filter(p => POWER_USE[p.type] > 0);
+  const needed = POWER_USE.dome + users.reduce((n, p) => n + POWER_USE[p.type], 0);
+  let budget = made;
+  if (made >= needed) {
+    life.battery = Math.min(BATTERY, life.battery + (made - needed) * dt);   // spare power charges the battery
+    budget = needed;
+  } else if (life.battery > 0) {
+    const draw = Math.min(life.battery, (needed - made) * dt);
+    life.battery -= draw; budget = made + draw / dt;                        // the battery covers the gap
+  }
+  // the dome comes first, then machines in the order they were built; anything left over waits
+  let left = budget - POWER_USE.dome;
+  for (const p of users) {
+    p.powered = left >= POWER_USE[p.type] - 1e-6;
+    if (p.powered) left -= POWER_USE[p.type];
+  }
+  for (const p of running) if (!POWER_USE[p.type]) p.powered = true;
+  life.powerMade = made; life.powerNeeded = needed; life.powerUsed = Math.min(needed, budget);
+
+  // ---- air and water ----
+  let airIn = 0, waterIn = 0;
+  for (const p of running) if (p.powered) {
+    if (p.type === 'airMaker') airIn += MAKE.airMaker;
+    if (p.type === 'waterStation') waterIn += MAKE.waterStation;
+  }
+  life.airRate = airIn - USE.air * life.colonists;
+  life.waterRate = waterIn - USE.water * life.colonists;
+  life.air = Math.max(0, Math.min(TANK, life.air + life.airRate * dt));
+  life.water = Math.max(0, Math.min(TANK, life.water + life.waterRate * dt));
+
+  // ---- friendly warnings ----
+  const has = type => running.some(p => p.type === type);
+  if (life.air < 25 && life.airRate < 0) warn('air', has('airMaker') ? 'Air is running low! Your Air Maker needs help: build another one, or check it has power.' : 'Air is running low! Build an Air Maker beside an algae pool.');
+  if (life.water < 25 && life.waterRate < 0) warn('water', has('waterStation') ? 'Water is running low! Build another Water Station, or check it has power.' : 'Water is running low! Build a Water Station beside an ice field.');
+  const paused = users.filter(p => !p.powered).length;
+  if (paused) warn('power', `Not enough power: ${paused} ${paused === 1 ? 'machine is' : 'machines are'} paused. Build solar panels, or a Geothermal Plant beside a steam vent.`, 30);
+  else if (made < needed && life.battery < BATTERY * 0.3) warn('battery', 'The battery is getting low. Build solar panels so the colony makes its own power.', 45);
+}
