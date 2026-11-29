@@ -91,7 +91,9 @@ function syncScout() {
 const left = () => spots.length - foundCount();
 const moreToFind = () => left() === 0 ? 'That is every spot on Glacia. You found them all!' : left() === 1 ? 'There is 1 more spot hidden in the fog.' : `There are ${left()} more spots hidden in the fog.`;
 // something noticed beside the path while walking
-scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}! ${moreToFind()}`, 7); };
+// after finding something you can haul, say how
+const haulTip = list => list.some(s => goodFor(s.kind)) ? ' Tap a spot to send the hauler bot to collect from it.' : '';
+scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}!${haulTip([spot])} ${moreToFind()}`, 8); };
 scout.onChange = state => {
   syncScout();
   const n = scout.stops.length, k = scout.stop + 1, of = n > 1 ? ` (stop ${k} of ${n})` : '';
@@ -101,7 +103,7 @@ scout.onChange = state => {
   if (state === 'back') {
     const names = scout.lastFound.map(s => KINDS[s.kind].name);
     if (!names.length) say(left() ? `Nothing under the snow here. ${moreToFind()} Try somewhere new!` : moreToFind(), 9);
-    else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}! ${moreToFind()}`, 9);
+    else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}!${haulTip(scout.lastFound)} ${moreToFind()}`, 10);
   }
   if (state === 'idle') follow = false;
 };
@@ -156,7 +158,13 @@ function renderBuildMenu() {
     const costs = Object.entries(b.cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
     card.innerHTML = `<span class="pic" aria-hidden="true">${b.icon}</span><span class="txt"><b>${b.name}</b><small>${b.blurb}</small><span class="costs">${costs}</span></span>`;
     card.onclick = () => {
-      if (!canAfford(type)) { say(`Not enough yet for the ${b.name}. Send the hauler bot to collect more.`, 5); return; }
+      if (!canAfford(type)) {
+        // say exactly what is missing and where it comes from
+        const short = Object.entries(b.cost).filter(([good, n]) => stock[good] < n);
+        const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
+        const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (tap ${where[good]} you have found to send the hauler bot)`);
+        say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
+      }
       placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
       say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.` : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
     };
