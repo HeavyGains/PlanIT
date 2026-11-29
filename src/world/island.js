@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, rand, rr, drand, drr, noise2, noise3 } from '../core.js';
 import { snowP, snowSideP, iceP, iceBright, paint } from './materials.js';
-import { RX, R, rim, kOf, FALLS, angleGap, waterDistance, roadDistance, ROAD, BOUNDS } from './layout.js';
+import { RX, R, rim, kOf, FALLS, angleGap, waterDistance, BOUNDS } from './layout.js';
 
 // Everything that bobs together lives in `island`. Its y = 0 is the snow surface.
 export const island = new THREE.Group();
@@ -75,7 +75,7 @@ slab(1.015, 2.6, TIERS.mid, [snowSideP, snowSideP], 0.5);
 slab(0.985, 3.0, TIERS.low, [iceP, iceP], 0);
 
 // ---------- snow surface ----------
-// A faceted blanket with gentle drifts, soft blue and lilac patches, a packed road for the rover and wet ice by the meltwater.
+// A faceted blanket with gentle drifts, soft blue and lilac patches, and wet ice by the meltwater.
 {
   const CELL = 0.95, EDGE = 0.985, pos = [], col = [];
   const x0 = -BOUNDS.x, z0 = -BOUNDS.z, nx = Math.ceil(BOUNDS.x * 2 / CELL), nz = Math.ceil(BOUNDS.z * 2 / CELL);
@@ -84,12 +84,12 @@ slab(0.985, 3.0, TIERS.low, [iceP, iceP], 0);
     let x = x0 + i * CELL + drr(-0.3, 0.3), z = z0 + j * CELL + drr(-0.3, 0.3);
     const k = kOf(x, z), out = k > EDGE;
     if (out) { x *= EDGE / k; z *= EDGE / k; }
-    // drifts fade out near the rim, the water and the road so nothing floats or sinks there
-    const calm = Math.min(1, Math.max(0, (EDGE - Math.min(k, EDGE)) * 14), Math.max(0, waterDistance(x, z) / 1.5), Math.max(0.15, roadDistance(x, z) / 2.2));
+    // drifts fade out near the rim and the water so nothing floats or sinks there
+    const calm = Math.min(1, Math.max(0, (EDGE - Math.min(k, EDGE)) * 14), Math.max(0, waterDistance(x, z) / 1.5));
     const h = out ? 0 : 0.012 + 0.07 * calm * noise2(x * 0.4 + 9, z * 0.4);
     verts.push({ x, z, h, out });
   }
-  const c = new THREE.Color(), bed = new THREE.Color(0.93, 0.95, 1.0), rutC = new THREE.Color(0.74, 0.82, 0.98), wetC = new THREE.Color(0.6, 0.9, 1.12);
+  const c = new THREE.Color(), wetC = new THREE.Color(0.6, 0.9, 1.12);
   const face = (a, b, d) => {
     if (a.out && b.out && d.out) return;
     const cx = (a.x + b.x + d.x) / 3, cz = (a.z + b.z + d.z) / 3;
@@ -99,9 +99,6 @@ slab(0.985, 3.0, TIERS.low, [iceP, iceP], 0);
     c.setRGB(0.93 + 0.11 * tone, 0.97 + 0.02 * tone, 1.07 - 0.05 * tone);
     c.multiplyScalar(0.94 + 0.1 * fine + 0.04 * (big - 0.5) + drr(-0.025, 0.025));
     if (drand() < 0.035) c.multiplyScalar(1.1); // sparkle
-    const road = roadDistance(cx, cz), rut = Math.abs(road - ROAD.wheelHalf);
-    if (road < ROAD.halfWidth) c.multiply(bed); // flattened, slightly bluer road bed
-    if (rut < 0.3) c.multiply(rutC);            // packed snow in the wheel ruts
     const wet = waterDistance(cx, cz);
     if (wet < 0.9) c.lerp(wetC, THREE.MathUtils.clamp(1 - wet / 0.9, 0, 1) * 0.8);
     for (const v of [a, b, d]) { pos.push(v.x, v.h, v.z); col.push(c.r, c.g, c.b); }

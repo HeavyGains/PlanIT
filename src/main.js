@@ -13,13 +13,13 @@ import { island } from './world/island.js';
 import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
-import { rover, wheels, roverParts } from './world/rover.js';
-import { buddy, updateBuddy, scout, startScoutAt, startGather, canScout, SCAN_RANGE } from './world/buddy.js';
+import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from './world/buddy.js';
+import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
 import { GOODS, stock, onStockChange, goodFor } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
 import { shards, sparkles } from './world/ambient.js';
-import { roadAt, ROAD_LENGTH, kOf } from './world/layout.js';
+import { kOf } from './world/layout.js';
 import { grid, initGrid, setGridShown, updateGrid, ORIGIN, blockers } from './grid.js';
 
 // ---------- post processing ----------
@@ -55,7 +55,7 @@ initGrid({
     if (!t) { hint.textContent = hintText; return; }
     // tapping a found resource spot says what it is and what it gives
     const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
-    hint.textContent = spot ? `${KINDS[spot.kind].name} · tap to send your buddy to collect ${GOODS[goodFor(spot.kind)].label.toLowerCase()}` : `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}`;
+    hint.textContent = spot ? `${KINDS[spot.kind].name} · tap to send the hauler bot to collect ${GOODS[goodFor(spot.kind)].label.toLowerCase()}` : `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}`;
   },
 });
 
@@ -75,7 +75,7 @@ function say(text, seconds = 6) { toast.textContent = text; toast.hidden = false
 function syncScout() {
   foundLabel.textContent = left() ? `Found ${foundCount()} of ${spots.length} spots · ${left()} still hidden` : `All ${spots.length} spots found!`;
   scoutBtn.disabled = scout.state !== 'idle';
-  const busy = { out: 'Scouting…', scan: 'Scanning…', back: 'Coming home…', fetch: 'On its way…', gather: 'Collecting…', carry: 'Bringing it home…' };
+  const busy = { out: 'Scouting…', scan: 'Scanning…', back: 'Coming home…' };
   scoutBtn.textContent = choosing ? 'Cancel' : scout.state === 'idle' ? 'Scout' : busy[scout.state];
   scoutBtn.classList.toggle('choosing', choosing);
 }
@@ -107,16 +107,19 @@ onStockChange(good => {
   const el = stockCount[good]; el.querySelector('.n').textContent = stock[good];
   el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 450);
 });
-// tap a found spot and the buddy goes to collect from it
+// tap a found spot and the hauler bot goes to collect from it; tap more spots to add them to its list
 function collectFrom(tile) {
   const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
   if (!spot) return;
-  if (!canScout()) { say('Your buddy is busy. Wait until it is home again.', 4); return; }
-  if (!startGather(spot)) { say('Your buddy cannot reach that spot.', 4); return; }
-  follow = true; if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); }
-  say(`Your buddy is off to collect ${GOODS[goodFor(spot.kind)].label.toLowerCase()} from the ${KINDS[spot.kind].name.toLowerCase()}.`, 5);
+  const what = GOODS[goodFor(spot.kind)].label.toLowerCase(), where = KINDS[spot.kind].name.toLowerCase();
+  const result = sendHauler(spot);
+  if (result === 'started') say(`The hauler bot is off to collect ${what} from the ${where}.`, 5);
+  else if (result === 'queued') say(`Added to the hauler's list: ${what}. ${work.queue.length} ${work.queue.length === 1 ? 'job' : 'jobs'} waiting.`, 5);
+  else if (result === 'duplicate') say('The hauler bot already has that spot on its list.', 4);
+  else if (result === 'full') say(`The hauler's list is full (${MAX_JOBS} jobs). Let it finish a few first.`, 5);
+  else say('The hauler bot cannot reach that spot.', 4);
 }
-scout.onDeliver = (good, amount) => say(`Delivered! +${amount} ${GOODS[good].label} ${GOODS[good].icon}`, 5);
+work.onDeliver = (good, amount) => say(`Delivered! +${amount} ${GOODS[good].label} ${GOODS[good].icon}${work.queue.length ? ` · ${work.queue.length} more to fetch` : ''}`, 5);
 
 // Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
 function setChoosing(on) {
@@ -146,7 +149,6 @@ document.getElementById('front').onclick = () => flyTo(HOME_VIEW.clone());
 const clock = new THREE.Clock();
 const flagPos = base.userData.flag.geometry.attributes.position;
 const flagX = Float32Array.from({ length: flagPos.count }, (_, i) => flagPos.getX(i));
-let roverU = 0.02, roverPace = 1; // where the rover is on its loop (0..1) and how fast it is going (0..1)
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   const m = reduced ? 0 : 1;
@@ -159,20 +161,10 @@ function tick() {
   // flag wave
   for (let i = 0; i < flagPos.count; i++) { const x = flagX[i] + 0.7; flagPos.setZ(i, Math.sin(x * 4 - t * 4 * m) * 0.12 * x); }
   flagPos.needsUpdate = true;
-  // rover tours the island on its road at a steady pace, and waits politely if the buddy is close ahead
-  const ROVER_SPEED = 3.2; // metres per second
-  const gap = Math.hypot(buddy.position.x - rover.position.x, buddy.position.z - rover.position.z);
-  roverPace += ((gap < 5 && scout.state !== 'idle' ? 0 : 1) - roverPace) * Math.min(1, dt * 3);
-  roverU += dt * m * roverPace * ROVER_SPEED / ROAD_LENGTH;
-  const rp = roadAt(roverU);
-  rover.position.set(rp.x, 0, rp.z);
-  rover.rotation.y = Math.atan2(-rp.dz, rp.dx);
-  for (const w of wheels) w.rotation.z -= ROVER_SPEED * roverPace / 0.45 * dt * m; // wheels turn to match the ground speed
-  roverParts.body.position.y = Math.abs(Math.sin(t * 7 * m)) * 0.04 * roverPace;
-  roverParts.body.rotation.z = Math.sin(t * 3.1 * m) * 0.015;
   // the drifting flakes stay around whatever you are looking at
   sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
   updateBuddy(t, dt * m);
+  updateHauler(t, dt * m);
   updateResources(t * m, dt);
   updateFog(t * m);
   if (follow) { // glide the view along with the buddy
@@ -202,4 +194,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, startGather, stock }; // handy for testing from the browser console
+window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock }; // handy for testing from the browser console

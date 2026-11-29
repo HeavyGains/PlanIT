@@ -56,7 +56,9 @@ export function waterDistance(x, z) {
   return best;
 }
 
-// ---------- the rover's road ----------
+// ---------- a lane kept clear for a future road ----------
+// The rover is off the map for now (it returns when there are other islands to drive to), so no road is drawn.
+// Scenery still stays off this loop, which keeps a natural open lane around the colony for later.
 // A long loop that passes the colony's front door and then tours the whole island.
 // Scenery is kept off it and its tiles are never built on, so the rover always has a clear run.
 export const ROAD = { wheelHalf: 0.7, halfWidth: 1.25 };
