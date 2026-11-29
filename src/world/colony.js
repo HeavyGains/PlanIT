@@ -246,6 +246,19 @@ export const AIRLOCK = (() => {
 
 
 // ---------- astronauts ----------
+// One shared copy of the colonist model, ready to clone (the shuttle's newcomers use it too).
+export const colonistModel = new Promise(resolve => {
+  new GLTFLoader().load('/models/colonist.glb', gltf => {
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      // a little self-light from the model's own colors, so the cream suit stays cream under the blue moonlight
+      o.material.emissive = new THREE.Color(0xffffff); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.3;
+    });
+    gltf.scene.scale.setScalar(1.3);
+    resolve(gltf.scene);
+  }, undefined, err => console.error('Could not load the colonist model', err));
+});
 // The colonist model was generated from Jason's reference art (Tripo) and slimmed down in Blender
 // (public/models/colonist.glb, about 14,000 triangles). The model is 1 unit tall; colonists stand about 1.3 m,
 // and they set the scale for everything else (doors, rover, dome).
@@ -262,14 +275,5 @@ export const AIRLOCK = (() => {
   astronaut(8.0, 5.6, 2.2);                     // looking out over the building ground
   astronaut(-8.6, 3.0, -2.4);                   // by the storage tank
   // the model file loads a moment after the page opens; each colonist appears as soon as it arrives
-  new GLTFLoader().load('/models/colonist.glb', gltf => {
-    gltf.scene.traverse(o => {
-      if (!o.isMesh) return;
-      o.castShadow = true;
-      // a little self-light from the model's own colors, so the cream suit stays cream under the blue moonlight
-      o.material.emissive = new THREE.Color(0xffffff); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.3;
-    });
-    gltf.scene.scale.setScalar(HEIGHT);
-    spots.forEach((g, i) => g.add(i ? gltf.scene.clone() : gltf.scene));
-  }, undefined, err => console.error('Could not load the colonist model', err));
+  colonistModel.then(model => spots.forEach(g => g.add(model.clone())));
 }

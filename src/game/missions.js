@@ -4,6 +4,7 @@
 import { spots } from './resources.js';
 import { placed } from './buildings.js';
 import { life } from './life.js';
+import { roster } from './colonists.js';
 
 const found = kind => spots.filter(s => s.found && (!kind || s.kind === kind)).length;
 const built = type => placed.filter(p => p.state === 'done' && p.type === type).length;
@@ -48,6 +49,14 @@ export const MISSIONS = [
     hint: 'Both the Air and Water numbers should be green. Build more Air Makers or Water Stations if one is orange.' },
   { id: 'explore', level: 1, text: 'Discover spots across the island',   goal: 8,  count: () => found(),
     hint: 'Send your buddy on long scouting runs with three stops to cover more ground.' },
+  { id: 'welcome', level: 2, text: 'Welcome a new colonist',            goal: 1,  count: () => (roster.length >= 4 ? 1 : 0),
+    hint: 'A shuttle is landing at the pad beside the base. When the newcomer steps out, give them a name!' },
+  { id: 'air2',    level: 2, text: 'Build a second Air Maker',          goal: 2,  count: () => built('airMaker'),
+    hint: 'With more colonists, one Air Maker is not quite enough. Find another algae pool and build beside it.' },
+  { id: 'water2',  level: 2, text: 'Build a second Water Station',      goal: 2,  count: () => built('waterStation'),
+    hint: 'More colonists drink more water. Find another ice field and build a Water Station beside it.' },
+  { id: 'explore2', level: 2, text: 'Discover spots all over the island', goal: 11, count: () => found(),
+    hint: 'There are still spots hidden in the fog. Send your buddy on long scouting runs to the far edges.' },
 ];
 export const POINTS_PER_MISSION = 10;
 export const SHOWN = 3; // how many cards are on screen at once

@@ -8,6 +8,7 @@ import { placed, restoreBuilding } from './buildings.js';
 import { fogSnapshot, fogRestore } from './fog.js';
 import { grid } from '../grid.js';
 import { progress } from './missions.js';
+import { roster, setRoster } from './colonists.js';
 
 const KEY = TEST_MODE ? 'planit-test-save-v1' : 'planit-save-v1';
 const VERSION = 1;
@@ -21,6 +22,7 @@ function snapshot() {
     found: spots.map((s, i) => (s.found ? i : -1)).filter(i => i >= 0),
     buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done' })),
     fog: fogSnapshot(),
+    colonists: roster.map(c => ({ ...c })),
     missions: { done: progress.done, points: progress.points, level: progress.level, hauled: progress.hauled },
   };
 }
@@ -41,6 +43,7 @@ export async function loadGame() {
   for (const i of data.found || []) if (spots[i]) revealNow(spots[i]);
   if (!TEST_MODE && data.stock) Object.assign(stock, data.stock);
   if (data.life) Object.assign(life, data.life);
+  if (data.colonists && data.colonists.length) setRoster(data.colonists);
   if (data.missions) Object.assign(progress, { ...data.missions, done: [...(data.missions.done || [])], hauled: { ...progress.hauled, ...(data.missions.hauled || {}) } });
   const unfinished = [];
   for (const b of data.buildings || []) {
