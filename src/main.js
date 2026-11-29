@@ -13,10 +13,11 @@ import { island } from './world/island.js';
 import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
-import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from './world/buddy.js';
+import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
 import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
+import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
@@ -51,7 +52,7 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) sendBuddy(t); else collectFrom(t); },
+  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (placing && lastPointer === 'mouse') showGhost(t);
@@ -79,7 +80,9 @@ function syncScout() {
   foundLabel.textContent = left() ? `Found ${foundCount()} of ${spots.length} spots · ${left()} still hidden` : `All ${spots.length} spots found!`;
   scoutBtn.disabled = scout.state !== 'idle';
   const busy = { out: 'Scouting…', scan: 'Scanning…', back: 'Coming home…' };
-  scoutBtn.textContent = choosing ? 'Cancel' : scout.state === 'idle' ? 'Scout' : busy[scout.state];
+  scoutBtn.textContent = choosing ? (stops.length ? `Go! (${stops.length} ${stops.length === 1 ? 'stop' : 'stops'})` : 'Cancel') : scout.state === 'idle' ? 'Scout' : busy[scout.state];
+  scoutBtn.classList.toggle('ready', choosing && stops.length > 0);
+  cancelBtn.hidden = !(choosing && stops.length);
   scoutBtn.classList.toggle('choosing', choosing);
 }
 // How many spots are still out there. No clues about where: finding them is the fun part.
@@ -89,8 +92,10 @@ const moreToFind = () => left() === 0 ? 'That is every spot on Glacia. You found
 scout.onFind = spot => { syncScout(); say(`Your buddy spotted something on the way: ${KINDS[spot.kind].name}! ${moreToFind()}`, 7); };
 scout.onChange = state => {
   syncScout();
-  if (state === 'out') say('Your buddy is on its way. Watch it go!', 5);
-  if (state === 'scan') say('Scanning under the snow…', 4);
+  const n = scout.stops.length, k = scout.stop + 1, of = n > 1 ? ` (stop ${k} of ${n})` : '';
+  if (state === 'out') say(k === 1 ? `Your buddy is on its way${n > 1 ? ` to ${n} places` : ''}. Watch it go!` : `On to the next place${of}.`, 5);
+  if (state === 'scan') { say(`Scanning under the snow…${of}`, 4); dropMarker(scout.stop); }
+  if (state === 'back' || state === 'idle') clearMarkers();
   if (state === 'back') {
     const names = scout.lastFound.map(s => KINDS[s.kind].name);
     if (!names.length) say(left() ? `Nothing under the snow here. ${moreToFind()} Try somewhere new!` : moreToFind(), 9);
@@ -181,22 +186,93 @@ function placeAt(tile) {
   stopPlacing();
 }
 if (TEST_MODE) { const tag = document.createElement('div'); tag.className = 'good'; tag.textContent = 'TEST'; tag.title = 'Test mode: nothing runs out'; stockBar.prepend(tag); }
+// ---------- air, water and power meters ----------
+const metersEl = document.getElementById('meters');
+metersEl.innerHTML = `<div class="head">${life.colonists} colonists · changes every 10 seconds</div>` + [['air', '💨', 'Air', '#9ff5e0'], ['water', '💧', 'Water', '#6fb8ff'], ['power', '⚡', 'Power', '#ffd36a']]
+  .map(([k, icon, label, color]) => `<div class="row" data-k="${k}" title="${label}"><span class="icon" aria-hidden="true">${icon}</span><span class="name">${label}</span><span class="bar" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"><span class="fill" style="background:${color}"></span></span><span class="rate"></span></div>`).join('');
+const meterRow = k => metersEl.querySelector(`[data-k="${k}"]`);
+function drawMeter(k, level, rate, text) {
+  const row = meterRow(k), pct = Math.round(level * 100);
+  row.querySelector('.fill').style.width = pct + '%';
+  row.querySelector('.bar').setAttribute('aria-valuenow', pct);
+  const r = row.querySelector('.rate'); r.textContent = text;
+  r.className = 'rate ' + (rate > 0.005 ? 'up' : rate < -0.005 ? 'down' : 'flat');
+  row.classList.toggle('low', level < 0.25 && rate < 0);
+}
+// a rate per second, shown as the change over 10 seconds (so kids see whole numbers): +1, −3, 0
+const signed = n => (n > 0.005 ? '+' : n < -0.005 ? '−' : '') + Math.round(Math.abs(n * 10));
+let meterClock = 0;
+function updateMeters(dt) {
+  meterClock += dt; if (meterClock < 0.25) return; meterClock = 0;
+  // rates are shown per 10 seconds so they read as whole numbers for kids
+  drawMeter('air', life.air / TANK, life.airRate, signed(life.airRate));
+  drawMeter('water', life.water / TANK, life.waterRate, signed(life.waterRate));
+  const spare = life.powerMade - life.powerNeeded;
+  // the power bar is the battery; the number is power made against power needed
+  drawMeter('power', life.battery / BATTERY, spare, `${Math.round(life.powerMade * 10) / 10} / ${life.powerNeeded}`);
+  meterRow('power').title = `Power: making ${Math.round(life.powerMade * 10) / 10}, needing ${life.powerNeeded}. The bar is the battery.`;
+}
+life.onWarn = text => say(text, 8);
+
 crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}`, 12);
 
-// Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
+// Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
+// Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.
+const cancelBtn = document.createElement('button');
+cancelBtn.type = 'button'; cancelBtn.id = 'scoutCancel'; cancelBtn.textContent = 'Cancel'; cancelBtn.hidden = true;
+scoutBtn.before(cancelBtn);
+const stops = [];             // the tiles picked so far
+const markers = [];           // a numbered ring on the snow for each stop
+function numberSprite(n) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#41c9ee'; c.beginPath(); c.arc(32, 32, 28, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#d9fbff'; c.lineWidth = 4; c.stroke();
+  c.fillStyle = '#10202c'; c.font = '700 36px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), 32, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, sizeAttenuation: false })); // same size on screen however far away
+  sp.scale.setScalar(0.06); sp.position.y = 2.2; sp.renderOrder = 10;
+  return sp;
+}
+function redrawMarkers() {
+  clearMarkers();
+  stops.forEach((t, i) => {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(aim.geometry, aim.material); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 9;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2, 6), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
+    stem.position.y = 1.1;
+    g.add(ring, stem, numberSprite(i + 1)); g.position.set(t.x, 0.14, t.z);
+    island.add(g); markers.push(g);
+  });
+}
+function clearMarkers() { while (markers.length) island.remove(markers.pop()); }
+function dropMarker(i) { if (markers[i]) markers[i].visible = false; } // a stop's marker disappears once it has been scanned
 function setChoosing(on) {
   if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); }
-  choosing = on; if (!on) aim.visible = false;
-  if (on) say('Tap the snow where your buddy should scout. The ring shows how far it can scan.', 12);
+  choosing = on; stops.length = 0; redrawMarkers();
+  if (!on) aim.visible = false;
+  if (on) say(`Tap up to ${MAX_STOPS} places on the snow for your buddy to scout. The ring shows how far it can scan.`, 12);
   syncScout();
 }
-function sendBuddy(tile) {
-  if (!startScoutAt(tile.x, tile.z)) { say('Your buddy cannot get there. Try another place.', 5); return; }
+function addStop(tile) {
+  const same = stops.findIndex(t => Math.hypot(t.x - tile.x, t.z - tile.z) < 2);
+  if (same >= 0) { stops.splice(same, 1); redrawMarkers(); syncScout(); return; } // tapping a chosen place again removes it
+  const from = stops.length ? stops[stops.length - 1] : buddyAt();
+  if (!canReach(from, tile)) { say('Your buddy cannot get there. Try another place.', 5); return; }
+  stops.push(tile); redrawMarkers(); syncScout();
+  if (stops.length >= MAX_STOPS) go();
+  else say(`Stop ${stops.length} set. Tap ${stops.length === 1 ? 'another place, or' : 'one more place, or'} press Go!`, 8);
+}
+function go() {
+  if (!startScoutRoute(stops.map(t => ({ x: t.x, z: t.z })))) { say('Your buddy cannot get there. Try another place.', 5); return; }
   choosing = false; aim.visible = false; follow = true;
   if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); }
   syncScout();
 }
-scoutBtn.onclick = () => { if (choosing) { setChoosing(false); toast.hidden = true; } else if (canScout()) setChoosing(true); };
+scoutBtn.onclick = () => {
+  if (choosing) { if (stops.length) go(); else { setChoosing(false); toast.hidden = true; } }
+  else if (canScout()) setChoosing(true);
+};
+cancelBtn.onclick = () => { setChoosing(false); toast.hidden = true; };
 // the camera follows the buddy on its trip, until you take over by dragging
 canvas.addEventListener('pointerdown', () => { follow = false; });
 syncScout();
@@ -230,6 +306,8 @@ function tick() {
   updateHauler(t, dt * m);
   updateBuilder(t, dt * m);
   updateBuildings(t * m, dt * m);
+  updateLife(dt * m);
+  updateMeters(dt);
   updateResources(t * m, dt);
   updateFog(t * m);
   if (follow) { // glide the view along with the buddy
@@ -259,4 +337,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings }; // handy for testing from the browser console
+window.__planit = { startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console

@@ -243,7 +243,7 @@ function conduitMesh(run, footprintCentre, color) {
     seg.visible = false; g.add(seg); segs.push(seg);
   }
   island.add(g);
-  return { group: g, segs };
+  return { group: g, segs, glow };
 }
 
 // ---------- placing ----------
@@ -293,15 +293,17 @@ export function place(type, tile) {
 }
 
 export function updateBuildings(t, dt) {
-  for (const s of spinners) if (placed.some(p => p.group === s.owner && p.state === 'done')) s.mesh.rotation[s.axis || 'y'] += s.speed * dt;
+  const working = p => p.state === 'done' && p.powered !== false; // built, and has power
+  for (const s of spinners) if (placed.some(p => p.group === s.owner && working(p))) s.mesh.rotation[s.axis || 'y'] += s.speed * dt;
   for (const p of placed) {
-    const u = p.group.userData, running = p.state === 'done';
+    const u = p.group.userData, running = working(p);
     if (u.steam) u.steam.visible = running;
     if (u.lamp) u.lamp.visible = running;
     if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08)); // vegetables slowly grow
   }
   for (const r of rings) r.material.opacity = 0.45 + 0.25 * Math.sin(t * 3);
   for (const g of conduitGlows) g.emissiveIntensity = 0.85 + 0.35 * Math.sin(t * 3);
+  for (const p of placed) if (p.state === 'done' && p.powered === false) p.conduit.glow.emissiveIntensity = 0.12; // a paused machine's line goes dark
 }
 
 // ---------- glowing rings that show where a building may go ----------
