@@ -184,7 +184,25 @@ function placeAt(tile) {
   say(`The builder bot is on its way to build the ${b.name}.`, 6);
   stopPlacing();
 }
-if (TEST_MODE) { const tag = document.createElement('div'); tag.className = 'good'; tag.textContent = 'TEST'; tag.title = 'Test mode: nothing runs out'; stockBar.prepend(tag); }
+// Test mode: a TEST button in the counters. Tap it to jump the colony straight to a level, for trying later steps quickly.
+if (TEST_MODE) {
+  const tag = document.createElement('button'); tag.type = 'button'; tag.className = 'good testTag'; tag.textContent = 'TEST ▾';
+  tag.title = 'Test mode: nothing runs out. Tap for shortcuts.';
+  stockBar.prepend(tag);
+  const menu = document.createElement('div'); menu.id = 'testMenu'; menu.hidden = true;
+  menu.innerHTML = '<b>Test shortcuts</b>' + LEVELS.map((l, i) => `<button type="button" data-level="${i}">Jump to ${l.name}</button>`).join('');
+  document.body.append(menu);
+  tag.onclick = () => { menu.hidden = !menu.hidden; };
+  menu.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const level = +b.dataset.level;
+    // count every mission below that level as done, and none at or above it
+    progress.done = MISSIONS.filter(m => m.level < level).map(m => m.id);
+    progress.points = progress.done.length * POINTS_PER_MISSION;
+    progress.level = level;
+    menu.hidden = true; drawMissions();
+    say(`Test shortcut: the colony is now ${LEVELS[level].name}.${level >= 2 ? ' A shuttle will land with a new colonist.' : ''}`, 6);
+  });
+}
 // ---------- air, water and power meters ----------
 const metersEl = document.getElementById('meters');
 metersEl.innerHTML = `<div class="head">${life.colonists} colonists · changes every 10 seconds</div>` + [['air', '💨', 'Air', '#9ff5e0'], ['water', '💧', 'Water', '#6fb8ff'], ['power', '⚡', 'Power', '#ffd36a']]
