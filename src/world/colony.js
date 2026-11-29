@@ -1,9 +1,9 @@
-// The starting colony: habitat dome with its room, entry tunnel, tank, flag, lamps, solar panels, greenhouse and the ice cave.
+// The starting colony: habitat dome with its room, airlock, tank, flag, lamps, astronauts and the ice cave.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, rr } from '../core.js';
 import { island, paintSnow } from './island.js';
-import { snowP, metal, darkMetal, paintedMetal, amberGlow, deck, composite, cargo, cargoPale, soil } from './materials.js';
+import { snowP, metal, darkMetal, paintedMetal, amberGlow, deck, composite, cargo, cargoPale } from './materials.js';
 import { BASE, CAVE } from './layout.js';
 import { crystals } from './scenery.js';
 import { block } from '../grid.js';
@@ -158,64 +158,8 @@ function lamp(x, z) {
   g.add(p, b); g.position.set(x, 0, z); g.scale.set(1.1, 1.45, 1.1); island.add(g);
   block(x, z, 0.3);
 }
-// lamps by the tank and greenhouse (the airlock adds its own pair)
+// lamps by the tank and on the open ground east of the dome (the airlock adds its own pair)
 lamp(-9.2, 4.2); lamp(8.2, 0.2);
-
-// solar panels
-{
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 96;
-  const cx = cv.getContext('2d');
-  cx.fillStyle = '#1b2a6b'; cx.fillRect(0, 0, 128, 96);
-  cx.strokeStyle = '#8fb0ff'; cx.lineWidth = 2;
-  for (let i = 0; i <= 4; i++) { cx.beginPath(); cx.moveTo(i * 32, 0); cx.lineTo(i * 32, 96); cx.stroke(); }
-  for (let j = 0; j <= 3; j++) { cx.beginPath(); cx.moveTo(0, j * 32); cx.lineTo(128, j * 32); cx.stroke(); }
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  const panelMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.5, emissive: 0x1a2a66, emissiveIntensity: 0.5 });
-  for (let i = 0; i < 3; i++) {
-    const g = new THREE.Group();
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.0, 6), darkMetal); post.position.y = 0.5;
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.7), [metal, metal, panelMat, metal, metal, metal]);
-    panel.position.y = 1.1; panel.rotation.x = 0.55; panel.castShadow = true;
-    g.add(post, panel);
-    g.position.set(8.5 + i * 4.4, 0, -7.0 - i * 0.4); g.scale.setScalar(1.6);
-    block(g.position.x, g.position.z, 2.2);
-    g.rotation.y = -0.15;
-    island.add(g);
-  }
-}
-
-// greenhouse
-{
-  const g = new THREE.Group();
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 1.5), metal); bed.position.y = 0.2;
-  const dirt = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 1.3), soil); dirt.position.y = 0.41; g.add(dirt);
-  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, 0, Math.PI), // the top half: an arch over the bed from one long side to the other
-    new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.3, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }));
-  // (depthWrite off: otherwise the near half of the glass hides the far half, and only one side shows at a time)
-  roof.rotation.z = Math.PI / 2; roof.position.y = 0.4; roof.renderOrder = 2;
-  g.add(bed, roof);
-  for (const x of [-1.4, 1.4]) { // glass end walls
-    const end = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16, 0, Math.PI), roof.material);
-    end.rotation.y = Math.PI / 2; end.position.set(x, 0.4, 0); end.renderOrder = 2; g.add(end);
-  }
-  for (const x of [-1.4, -0.47, 0.47, 1.4]) { // metal hoops that hold the glass
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.03, 6, 18, Math.PI), darkMetal);
-    hoop.rotation.y = Math.PI / 2; hoop.position.set(x, 0.4, 0); g.add(hoop);
-    // each hoop is bolted to the bed with a foot on both sides, so the frame is clearly fixed to the base
-    for (const z of [-0.76, 0.76]) { const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.1), darkMetal); foot.position.set(x, 0.33, z); g.add(foot); }
-  }
-  // a base rail runs all the way round the top of the bed; the hoops and glass sit on it
-  for (const z of [-0.75, 0.75]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.07, 0.08), darkMetal); rail.position.set(0, 0.42, z); g.add(rail); }
-  for (const x of [-1.4, 1.4]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 1.58), darkMetal); rail.position.set(x, 0.42, 0); g.add(rail); }
-  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.8, 6), darkMetal); ridge.rotation.z = Math.PI / 2; ridge.position.y = 1.16; g.add(ridge);
-  for (let i = 0; i < 6; i++) {
-    const s = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 5), new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.5, flatShading: true }));
-    s.position.set(-1.1 + i * 0.44, 0.62, (i % 2) * 0.4 - 0.2); g.add(s);
-  }
-  g.position.set(10.5, 0, 3.2); g.rotation.y = -0.2; g.scale.setScalar(1.7);
-  block(9.3, 2.95, 1.6); block(11.7, 3.45, 1.6);
-  island.add(g);
-}
 
 // ice cave with purple glow
 {
@@ -315,7 +259,7 @@ export const AIRLOCK = (() => {
     return g;
   }
   astronaut(...AIRLOCK.greet, AIRLOCK.angle);   // just outside the airlock
-  astronaut(8.0, 5.6, 2.2);                     // checking the greenhouse
+  astronaut(8.0, 5.6, 2.2);                     // looking out over the building ground
   astronaut(-8.6, 3.0, -2.4);                   // by the storage tank
   // the model file loads a moment after the page opens; each colonist appears as soon as it arrives
   new GLTFLoader().load('/models/colonist.glb', gltf => {

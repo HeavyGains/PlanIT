@@ -6,14 +6,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { island } from '../world/island.js';
-import { metal, darkMetal, paintedMetal, composite } from '../world/materials.js';
+import { metal, darkMetal, paintedMetal, composite, soil } from '../world/materials.js';
 import { BASE } from '../world/layout.js';
 import { grid, block, TILE, refreshTile } from '../grid.js';
 import { stock, addStock } from './inventory.js';
 import { isExplored } from './fog.js';
 import { spots, KINDS, animated } from './resources.js';
 
-// Each machine works on one kind of natural spot and has to be built close to it (within NEAR metres).
+// Some machines work on one kind of natural spot and have to be built close to it (within NEAR metres).
+// Others (solar panels, greenhouses) can go on any open, scouted snow.
 // The science behind each one is shown when it is finished.
 export const NEAR = 8;
 export const BUILDINGS = {
@@ -27,6 +28,16 @@ export const BUILDINGS = {
     blurb: 'Grows algae under lamps to make oxygen. Build it beside an algae pool.',
     fact: 'Algae are tiny plants. They breathe in carbon dioxide and breathe out oxygen. That is photosynthesis, and real space scientists use it to make air!',
   },
+  solar: {
+    name: 'Solar Panel', icon: '☀️', cost: { ice: 6 }, size: 2, pipe: 0xffe27a, source: null,
+    blurb: 'Turns sunlight into a little electricity. Build it on any open, scouted snow.',
+    fact: 'Solar panels turn sunlight straight into electricity. Glacia is far from its sun, so each panel only makes a little, but it never runs out!',
+  },
+  greenhouse: {
+    name: 'Greenhouse', icon: '🌱', cost: { ice: 8, algae: 3 }, size: 3, pipe: 0x8dffb0, source: null,
+    blurb: 'Grows vegetables under pink lamps, so the colony has food. Build it on any open, scouted snow.',
+    fact: 'Plants need light, water and carbon dioxide to grow. The glass keeps them warm, even on an ice moon!',
+  },
   geothermal: {
     name: 'Geothermal Plant', icon: '♨️', cost: { ice: 12, crystal: 1 }, size: 2, pipe: 0xffb46a, source: 'vent',
     blurb: 'Steam from deep underground spins a turbine to make electricity. Build it beside a steam vent.',
@@ -36,6 +47,7 @@ export const BUILDINGS = {
 // The found spot a building here would use: the nearest one of the right kind, within NEAR metres, not already in use.
 export function sourceFor(type, x, z) {
   const kind = BUILDINGS[type].source;
+  if (!kind) return null;
   let best = null, bestD = Infinity;
   for (const s of spots) {
     if (!s.found || s.kind !== kind || s.usedBy) continue;
@@ -67,6 +79,17 @@ export const HUB = { x: BASE.x + 7.7, z: BASE.z + 1.2 };
 }
 
 // ---------- building models (stand-ins made from simple shapes) ----------
+// solar cells: deep blue with a silver grid
+const solarMat = (() => {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 96;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#1b2a6b'; cx.fillRect(0, 0, 128, 96);
+  cx.strokeStyle = '#8fb0ff'; cx.lineWidth = 2;
+  for (let i = 0; i <= 4; i++) { cx.beginPath(); cx.moveTo(i * 32, 0); cx.lineTo(i * 32, 96); cx.stroke(); }
+  for (let j = 0; j <= 3; j++) { cx.beginPath(); cx.moveTo(0, j * 32); cx.lineTo(128, j * 32); cx.stroke(); }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.5, emissive: 0x1a2a66, emissiveIntensity: 0.5 });
+})();
 const glowMat = hex => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.2, roughness: 0.3 });
 const spinners = []; // parts that turn once a building is running: { mesh, speed, owner }
 function buildModel(type) {
@@ -87,6 +110,38 @@ function buildModel(type) {
     }
     add(new RoundedBoxGeometry(0.5, 0.6, 0.4, 2, 0.05), metal, -0.62, 0.44, 0.55);                                  // control box
     add(new THREE.BoxGeometry(0.26, 0.1, 0.03), glowMat(0x7dffb0), -0.62, 0.56, 0.76);
+  } else if (type === 'solar') {
+    // a solar panel on a post, tilted toward the low sun
+    g.children[0].scale.set(0.8, 1, 0.8);                                                              // smaller foundation pad
+    add(new THREE.CylinderGeometry(0.08, 0.1, 0.9, 8), darkMetal, 0, 0.55, 0);
+    const panel = add(new THREE.BoxGeometry(1.9, 0.06, 1.36), [metal, metal, solarMat, metal, metal, metal], 0, 1.05, 0);
+    panel.rotation.x = 0.55;
+    add(new THREE.BoxGeometry(0.2, 0.08, 0.03), glowMat(0x7dffb0), 0, 0.42, 0.11);                   // little "on" light on the post
+  } else if (type === 'greenhouse') {
+    // a glass tunnel over a raised bed; the plants grow once it is running
+    g.children[0].scale.set(1.5, 1, 1.0);                                                              // longer foundation pad
+    add(new THREE.BoxGeometry(2.8, 0.4, 1.5), metal, 0, 0.34, 0);
+    add(new THREE.BoxGeometry(2.6, 0.06, 1.3), soil, 0, 0.55, 0).castShadow = false;
+    const glass = new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.3, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false });
+    // (depthWrite off: otherwise the near half of the glass hides the far half, and only one side shows at a time)
+    const roof = add(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, 0, Math.PI), glass, 0, 0.54, 0); // the top half: an arch from one long side to the other
+    roof.rotation.z = Math.PI / 2; roof.renderOrder = 2; roof.castShadow = false;
+    for (const x of [-1.4, 1.4]) { const end = add(new THREE.CircleGeometry(0.75, 16, 0, Math.PI), glass, x, 0.54, 0); end.rotation.y = Math.PI / 2; end.renderOrder = 2; end.castShadow = false; }
+    for (const x of [-1.4, -0.47, 0.47, 1.4]) {                                                       // hoops, each bolted to the bed on both sides
+      add(new THREE.TorusGeometry(0.76, 0.03, 6, 18, Math.PI), darkMetal, x, 0.54, 0).rotation.y = Math.PI / 2;
+      for (const z of [-0.76, 0.76]) add(new THREE.BoxGeometry(0.12, 0.22, 0.1), darkMetal, x, 0.47, z);
+    }
+    for (const z of [-0.75, 0.75]) add(new THREE.BoxGeometry(2.86, 0.07, 0.08), darkMetal, 0, 0.56, z);
+    for (const x of [-1.4, 1.4]) add(new THREE.BoxGeometry(0.08, 0.07, 1.58), darkMetal, x, 0.56, 0);
+    add(new THREE.CylinderGeometry(0.025, 0.025, 2.8, 6), darkMetal, 0, 1.3, 0).rotation.z = Math.PI / 2;
+    const leaf = new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.5, flatShading: true });
+    const plants = [];
+    for (let i = 0; i < 6; i++) for (const z of [-0.32, 0.32]) {
+      const p = add(new THREE.ConeGeometry(0.17, 0.5, 5), leaf, -1.1 + i * 0.44 + (z > 0 ? 0.12 : 0), 0.82, z); p.scale.setScalar(0.15); plants.push(p);
+    }
+    const lamp = add(new THREE.BoxGeometry(2.4, 0.04, 0.1), glowMat(0xff9ad8), 0, 1.22, 0);           // pink grow lamp along the ridge
+    lamp.visible = false;
+    g.userData.plants = plants; g.userData.lamp = lamp;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
@@ -195,7 +250,7 @@ export function checkPlace(type, tile) {
   const c = footprintCentre(type, tile);
   if (!isExplored(c.x, c.z)) return { ok: false, why: 'Scout that ground first. You can only build where the fog has cleared.' };
   const b = BUILDINGS[type], source = sourceFor(type, c.x, c.z);
-  if (!source) {
+  if (b.source && !source) {
     const kind = KINDS[b.source].name.toLowerCase();
     const any = spots.some(s => s.found && s.kind === b.source && !s.usedBy);
     return { ok: false, why: any ? `The ${b.name} has to be close to a ${kind}. Look for the glowing rings.` : `The ${b.name} needs a ${kind}, and you have not found a free one yet. Keep scouting!` };
@@ -216,7 +271,7 @@ export function place(type, tile) {
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   island.add(group);
-  check.source.usedBy = type; // one machine per spot
+  if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, x: c.x, z: c.z, group, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
@@ -224,7 +279,12 @@ export function place(type, tile) {
 
 export function updateBuildings(t, dt) {
   for (const s of spinners) if (placed.some(p => p.group === s.owner && p.state === 'done')) s.mesh.rotation[s.axis || 'y'] += s.speed * dt;
-  for (const p of placed) if (p.group.userData.steam) p.group.userData.steam.visible = p.state === 'done';
+  for (const p of placed) {
+    const u = p.group.userData, running = p.state === 'done';
+    if (u.steam) u.steam.visible = running;
+    if (u.lamp) u.lamp.visible = running;
+    if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08)); // vegetables slowly grow
+  }
   for (const r of rings) r.material.opacity = 0.45 + 0.25 * Math.sin(t * 3);
   for (const g of conduitGlows) g.emissiveIntensity = 0.85 + 0.35 * Math.sin(t * 3);
 }
