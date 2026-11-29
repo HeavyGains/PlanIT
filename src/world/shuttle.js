@@ -42,7 +42,7 @@ let ramp;
   const cream = new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.5, metalness: 0.1, emissive: 0x8a7f68, emissiveIntensity: 0.55, map: paintedMetal.map }); // stays cream in the cold moonlight
   const orange = new THREE.MeshStandardMaterial({ color: 0xff8a2a, roughness: 0.45, emissive: 0xb8480a, emissiveIntensity: 0.45 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x5a6184, roughness: 0.5, metalness: 0.5 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2b44, roughness: 0.08, metalness: 0.4, emissive: 0xffb469, emissiveIntensity: 0.3 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x24406a, roughness: 0.05, metalness: 0.5, emissive: 0x3f7fb8, emissiveIntensity: 0.35 }); // dark blue glass with a cool sheen
   const add = (geo, mat, x, y, z, parent = shuttle) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
   // one smooth body, turned on a lathe: wide at the base, curving in to a rounded nose
   const profile = [[0, 0.62], [1.42, 0.62], [1.58, 0.75], [1.62, 1.0], [1.58, 1.6], [1.46, 2.3], [1.24, 2.9], [0.94, 3.35], [0.58, 3.66], [0.24, 3.82], [0, 3.86]]
@@ -52,13 +52,15 @@ let ramp;
   add(new THREE.CylinderGeometry(1.625, 1.63, 0.26, 40, 1, true), orange, 0, 1.18, 0).material.side = THREE.DoubleSide;
   for (const y of [1.03, 1.33]) add(new THREE.TorusGeometry(1.627, 0.018, 4, 48), trim, 0, y, 0).rotation.x = Math.PI / 2;
   // round portholes high up, each in a dark rim, angled to sit on the curved hull
-  for (let i = 0; i < 5; i++) {
-    const a = Math.PI / 2 + (i - 2) * 0.62 + (i === 2 ? Math.PI : 0); // two either side of the door, one round the back
-    const r = 1.47, y = 2.25, n = new THREE.Vector3(Math.sin(a), 0.24, Math.cos(a)).normalize();
-    const rim = add(new THREE.TorusGeometry(0.2, 0.045, 8, 20), trim, Math.sin(a) * r, y, Math.cos(a) * r);
-    rim.lookAt(rim.position.clone().add(n));
-    const pane = add(new THREE.CircleGeometry(0.19, 20), glass, Math.sin(a) * (r - 0.01), y, Math.cos(a) * (r - 0.01));
-    pane.lookAt(pane.position.clone().add(n));
+  // angles are measured round from the door (0 = the door side), and none comes near it
+  for (const a of [1.0, 2.05, Math.PI, 4.23, 5.28]) {
+    const y = 2.3, r = 1.46 + 0.03;                                       // hull radius at this height, plus a little so nothing sinks in
+    const n = new THREE.Vector3(Math.sin(a), 0.17, Math.cos(a)).normalize(); // the hull leans in slightly here
+    const at = new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r);
+    const rim = add(new THREE.TorusGeometry(0.2, 0.045, 8, 20), trim, at.x, at.y, at.z);
+    rim.lookAt(at.clone().add(n));
+    const pane = add(new THREE.CircleGeometry(0.19, 20), glass, at.x + n.x * 0.01, at.y + n.y * 0.01, at.z + n.z * 0.01);
+    pane.lookAt(pane.position.clone().add(n)); pane.castShadow = false;
   }
   // nose light
   add(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshStandardMaterial({ color: 0x8ff3ff, emissive: 0x3fd8ff, emissiveIntensity: 1.4 }), 0, 3.88, 0);
