@@ -190,12 +190,12 @@ if (TEST_MODE) { const tag = document.createElement('div'); tag.className = 'goo
 // ---------- air, water and power meters ----------
 const metersEl = document.getElementById('meters');
 metersEl.innerHTML = `<div class="head">${life.colonists} colonists · changes every 10 seconds</div>` + [['air', '💨', 'Air', '#9ff5e0'], ['water', '💧', 'Water', '#6fb8ff'], ['power', '⚡', 'Power', '#ffd36a']]
-  .map(([k, icon, label, color]) => `<div class="row" data-k="${k}" title="${label}"><span class="icon" aria-hidden="true">${icon}</span><span class="name">${label}</span><span class="bar" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"><span class="fill" style="background:${color}"></span></span><span class="rate"></span></div>`).join('');
+  .map(([k, icon, label, color]) => `<div class="row" data-k="${k}" title="${label}"><span class="icon" aria-hidden="true">${icon}</span><span class="name">${label}</span><span class="gauge" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"><span class="fill" style="background:${color}"></span></span><span class="rate"></span></div>`).join('');
 const meterRow = k => metersEl.querySelector(`[data-k="${k}"]`);
 function drawMeter(k, level, rate, text) {
   const row = meterRow(k), pct = Math.round(level * 100);
   row.querySelector('.fill').style.width = pct + '%';
-  row.querySelector('.bar').setAttribute('aria-valuenow', pct);
+  row.querySelector('.gauge').setAttribute('aria-valuenow', pct);
   const r = row.querySelector('.rate'); r.textContent = text;
   r.className = 'rate ' + (rate > 0.005 ? 'up' : rate < -0.005 ? 'down' : 'flat');
   row.classList.toggle('low', level < 0.25 && rate < 0);

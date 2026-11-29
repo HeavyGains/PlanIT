@@ -140,7 +140,7 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #meters .row { display: grid; grid-template-columns: 22px 54px 1fr 64px; align-items: center; gap: 8px; white-space: nowrap; }
 #meters .name { color: var(--ink-dim); }
 #meters .icon { font-size: 1rem; text-align: center; }
-#meters .bar { position: relative; height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#meters .gauge { position: relative; height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 #meters .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; transition: width 0.3s; }
 #meters .rate { text-align: right; font-variant-numeric: tabular-nums; }
 #meters .up { color: #7dffb0; } #meters .down { color: #ffb08a; } #meters .flat { color: var(--ink-dim); }
