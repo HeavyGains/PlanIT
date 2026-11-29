@@ -48,7 +48,8 @@ function sheet(height, strength, drift) {
         float inside = texture2D(uShape, vUv).r;
         vec2 p = vGround*0.11 + uDrift*uTime;
         float puff = 0.6*noise(p) + 0.4*noise(p*2.3 + 5.0);       // soft drifting billows
-        float a = inside*(1.0 - smoothstep(0.15, 0.85, explored))*(0.35 + 0.65*puff)*uStrength;
+        float edge = explored + (puff - 0.5)*0.3;                 // the mist's own billows make the boundary wispy, not a clean line
+        float a = inside*(1.0 - smoothstep(0.02, 0.98, edge))*(0.35 + 0.65*puff)*uStrength;
         vec3 col = mix(vec3(0.42, 0.52, 0.80), vec3(0.62, 0.72, 0.95), puff); // kept below white so the glow effect leaves it alone
         gl_FragColor = vec4(col, a);
       }`
@@ -62,11 +63,11 @@ sheet(0.55, 0.5, new THREE.Vector2(0.035, 0.02));
 if (!touchDevice) sheet(1.5, 0.26, new THREE.Vector2(-0.025, 0.03)); // a second, thinner layer gives depth; skipped on tablets for speed
 
 // Mark a circle of ground as explored. `soft` is how wide the fading edge is (0..1 of the radius).
-export function clearFog(x, z, radius, soft = 0.3) {
+export function clearFog(x, z, radius, soft = 0.6) {
   const [px, py] = toPx(x, z), r = radius * PX;
   const g = mapCtx.createRadialGradient(px, py, r * (1 - soft), px, py, r);
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  mapCtx.globalCompositeOperation = 'lighter';
+  mapCtx.globalCompositeOperation = 'lighten'; // keep the brighter of old and new, so overlapping circles stay soft at the rim instead of adding up to a hard edge
   mapCtx.fillStyle = g; mapCtx.beginPath(); mapCtx.arc(px, py, r, 0, Math.PI * 2); mapCtx.fill();
   mapTex.needsUpdate = true;
 }
@@ -79,4 +80,4 @@ export function isExplored(x, z) {
 export function updateFog(t) { for (const m of sheets) m.uniforms.uTime.value = t; }
 
 // The colony knows its own neighbourhood from the start.
-clearFog(BASE.x + 5, BASE.z + 0.5, 22, 0.35);
+clearFog(BASE.x + 5, BASE.z + 0.5, 25, 0.5);

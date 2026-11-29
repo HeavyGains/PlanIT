@@ -13,7 +13,7 @@ import { clearFog } from '../game/fog.js';
 const HEIGHT = 0.8;      // metres: about knee-high to a colonist (the model itself is 1 unit tall)
 const SPEED = 4.6;       // metres per second at a trot
 const SCAN_TIME = 3.2;   // seconds spent scanning
-export const SCAN_RANGE = 8;   // metres: how far the scanner reaches around the buddy
+export const SCAN_RANGE = 10;   // metres: how far the scanner reaches around the buddy
 const TRAIL_RANGE = 4;         // metres: how much it notices to each side simply by walking past
 
 export const buddy = new THREE.Group();
@@ -89,7 +89,7 @@ function lookAround() {
   const x = buddy.position.x, z = buddy.position.z;
   if (Math.hypot(x - trail.x, z - trail.z) < 1) return; // once per metre is plenty
   trail.x = x; trail.z = z;
-  clearFog(x, z, TRAIL_RANGE, 0.4);
+  clearFog(x, z, TRAIL_RANGE * 1.3, 0.6); // drawn a little wide because the outer part fades out
   for (const s of spots) if (!s.found && Math.hypot(s.x - x, s.z - z) <= TRAIL_RANGE) { reveal(s); scout.onFind && scout.onFind(s); }
 }
 const turnToward = (angle, dt) => { const diff = Math.atan2(Math.sin(angle - buddy.rotation.y), Math.cos(angle - buddy.rotation.y)); buddy.rotation.y += diff * Math.min(1, dt * 5); };
@@ -113,14 +113,14 @@ export function updateBuddy(t, dt) {
       r.scale.setScalar(0.5 + life * (SCAN_RANGE - 0.5)); r.material.opacity = (1 - life) * 0.75;
     });
     // the fog rolls back from the buddy as the scan spreads
-    const reach = SCAN_RANGE * 1.15 * Math.min(1, scout.timer / (SCAN_TIME * 0.8));
-    if (reach - scout.cleared > 0.5) { clearFog(buddy.position.x, buddy.position.z, reach, 0.3); scout.cleared = reach; }
+    const reach = SCAN_RANGE * 1.3 * Math.min(1, scout.timer / (SCAN_TIME * 0.8));
+    if (reach - scout.cleared > 0.5) { clearFog(buddy.position.x, buddy.position.z, reach); scout.cleared = reach; }
     // spots appear one at a time during the second half of the scan
     const due = Math.floor((scout.timer - SCAN_TIME * 0.45) / (SCAN_TIME * 0.18)) + 1;
     while (scout.revealed < Math.min(due, scout.targets.length)) reveal(scout.targets[scout.revealed++]);
     if (scout.timer >= SCAN_TIME) {
       scout.targets.forEach(reveal); scout.lastFound = scout.targets;
-      clearFog(buddy.position.x, buddy.position.z, SCAN_RANGE * 1.15, 0.3);
+      clearFog(buddy.position.x, buddy.position.z, SCAN_RANGE * 1.3);
       scout.scannedAt = { x: buddy.position.x, z: buddy.position.z };
       rings.forEach(r => { r.visible = false; });
       scout.path = findPath(buddy.position.x, buddy.position.z, HOME.x, HOME.z) || [{ x: buddy.position.x, z: buddy.position.z }, { x: HOME.x, z: HOME.z }];
