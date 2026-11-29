@@ -8,8 +8,10 @@ import { metal, darkMetal, paintedMetal } from './materials.js';
 import { BASE } from './layout.js';
 import { block } from '../grid.js';
 import { findPath } from '../game/pathfind.js';
+import { clearFog } from '../game/fog.js';
 
-export const PAD = { x: BASE.x - 11, z: BASE.z + 13 };
+// out on open snow south-west of the dome, well clear of the crystals and the dome itself
+export const PAD = { x: BASE.x - 13, z: BASE.z + 18 };
 
 // ---------- landing pad: a hexagonal plate with a ring of lights ----------
 const padLights = [];
@@ -29,6 +31,7 @@ const padLights = [];
   g.position.set(PAD.x, 0, PAD.z);
   island.add(g);
   block(PAD.x, PAD.z, 3.4, 'pad');
+  clearFog(PAD.x, PAD.z, 9, 0.5); // the colony knows its own landing pad
 }
 
 // ---------- the shuttle: a chunky cream lander with an orange stripe, windows, three legs and a ramp ----------
@@ -83,7 +86,10 @@ const walkerHolder = new THREE.Group(); island.add(walkerHolder);
 // ---------- the arrival sequence ----------
 // phase: 'idle' | 'descend' | 'open' | 'walkout' | 'waiting' (for a name) | 'walkin' | 'leave'
 export const arrival = { phase: 'idle', t: 0, path: null, seg: 0, onArrive: null, onInside: null, onLeft: null };
-const FROM = new THREE.Vector3(PAD.x + 45, 70, PAD.z - 60);   // where it comes from (and leaves to)
+// It arrives from the open side, away from the dome, flies in high, stops above the pad, then drops straight down,
+// so it never passes through anything. It leaves the same way: straight up, then away.
+const FROM = new THREE.Vector3(PAD.x - 45, 60, PAD.z + 55);   // where it comes from (and leaves to)
+const HOVER = 26;                                               // height it stops at above the pad before dropping
 const ease = t => t * t * (3 - 2 * t);
 
 export function startArrival() {
@@ -128,12 +134,18 @@ export function updateShuttle(t, dt) {
     dustMat.opacity = 0.8 * (1 - dust.t);
   }
   if (arrival.phase === 'descend') {
-    arrival.t = Math.min(1, arrival.t + dt / 7);
-    const k = ease(arrival.t), target = new THREE.Vector3(PAD.x, 0.25, PAD.z);
-    shuttle.position.lerpVectors(FROM, target, k);
-    shuttle.position.y = target.y + (FROM.y - target.y) * Math.pow(1 - arrival.t, 2.2);   // slows right down near the ground
-    shuttle.rotation.y = (1 - k) * 1.2;
-    if (arrival.t > 0.88 && dust.t >= 1) dust.t = 0;
+    arrival.t = Math.min(1, arrival.t + dt / 8);
+    const above = new THREE.Vector3(PAD.x, HOVER, PAD.z);
+    if (arrival.t < 0.5) { // fly in high and level, slowing to a stop over the pad
+      const k = ease(arrival.t / 0.5);
+      shuttle.position.lerpVectors(FROM, above, k);
+      shuttle.rotation.y = (1 - k) * 1.2;
+    } else {                // then straight down, slowing right down near the ground
+      const k = (arrival.t - 0.5) / 0.5;
+      shuttle.position.set(PAD.x, 0.25 + (HOVER - 0.25) * Math.pow(1 - k, 2.2), PAD.z);
+      shuttle.rotation.y = 0;
+    }
+    if (arrival.t > 0.9 && dust.t >= 1) dust.t = 0;
     if (arrival.t >= 1) { arrival.phase = 'open'; arrival.t = 0; }
   } else if (arrival.phase === 'open') {
     arrival.t = Math.min(1, arrival.t + dt / 1.5);
@@ -163,9 +175,14 @@ export function updateShuttle(t, dt) {
     ramp.rotation.x = 0.87 - 2.32 * ease(arrival.t);
     if (arrival.t >= 1) { arrival.phase = 'leave'; arrival.t = 0; dust.t = 0; }
   } else if (arrival.phase === 'leave') {
-    arrival.t = Math.min(1, arrival.t + dt / 6);
-    const k = Math.pow(arrival.t, 2);
-    shuttle.position.lerpVectors(new THREE.Vector3(PAD.x, 0.25, PAD.z), FROM, k);
+    arrival.t = Math.min(1, arrival.t + dt / 7);
+    if (arrival.t < 0.45) { // straight up
+      const k = arrival.t / 0.45;
+      shuttle.position.set(PAD.x, 0.25 + (HOVER - 0.25) * k * k, PAD.z);
+    } else {                // then away
+      const k = Math.pow((arrival.t - 0.45) / 0.55, 2);
+      shuttle.position.lerpVectors(new THREE.Vector3(PAD.x, HOVER, PAD.z), FROM, k);
+    }
     if (arrival.t >= 1) { shuttle.visible = false; arrival.phase = 'idle'; arrival.onLeft && arrival.onLeft(); }
   }
   // the walker bobs along as they walk, and sways a little while waiting
