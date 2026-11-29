@@ -152,3 +152,6 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   #meters .name, #meters .head { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #meters .low .fill { animation: none; } }
+.scout button.ready { background: linear-gradient(180deg, #a6ff9a, #4fd66b); border-color: #e6ffe0; box-shadow: 0 6px 22px rgba(90, 230, 110, 0.45); }
+#scoutCancel[hidden] { display: none; }
+#scoutCancel { min-height: 40px !important; min-width: 0 !important; padding: 6px 16px !important; font-size: 0.9rem !important; background: var(--glass) !important; color: var(--ink) !important; border: 1px solid var(--edge) !important; box-shadow: none !important; }

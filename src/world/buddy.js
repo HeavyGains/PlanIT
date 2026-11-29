@@ -53,20 +53,28 @@ const rings = [0, 1, 2].map(() => {
 
 // ---------- scouting ----------
 // state: 'idle' | 'out' | 'scan' | 'back'
-export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], tripFound: [], cleared: 0, onFind: null };
+export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], tripFound: [], cleared: 0, onFind: null, stops: [], stop: 0 };
 const setState = s => { scout.state = s; scout.onChange && scout.onChange(s); };
 
 export const canScout = () => scout.state === 'idle';
 
-// Send the buddy to scan around a ground point the player chose. It walks as close as it can get.
-export function startScoutAt(x, z) {
-  if (!canScout()) return false;
-  const path = findPath(buddy.position.x, buddy.position.z, x, z);
+export const MAX_STOPS = 3;
+// Can the buddy walk from a to b? (used to check each stop as the player picks it)
+export const canReach = (a, b) => !!findPath(a.x, a.z, b.x, b.z);
+// Where the buddy is now, for planning a route from here.
+export const buddyAt = () => ({ x: buddy.position.x, z: buddy.position.z });
+
+// Send the buddy on a scouting run: it walks to each stop in turn, scans there, then comes home.
+export function startScoutRoute(points) {
+  if (!canScout() || !points.length) return false;
+  const path = findPath(buddy.position.x, buddy.position.z, points[0].x, points[0].z);
   if (!path) return false; // nowhere to stand near there
-  scout.path = path; scout.seg = 0; scout.tripFound = [];
+  scout.stops = points.slice(0, MAX_STOPS); scout.stop = 0;
+  scout.path = path; scout.seg = 0; scout.tripFound = []; scout.lastFound = [];
   setState('out');
   return true;
 }
+export const startScoutAt = (x, z) => startScoutRoute([{ x, z }]);
 
 // Walk along scout.path. Returns true when the end is reached.
 function walk(dt) {
@@ -120,10 +128,20 @@ export function updateBuddy(t, dt) {
     while (scout.revealed < Math.min(due, scout.targets.length)) reveal(scout.targets[scout.revealed++]);
     if (scout.timer >= SCAN_TIME) {
       scout.targets.forEach(reveal);
-      scout.lastFound = [...scout.tripFound, ...scout.targets]; // everything found so far on this trip, on the walk or in the scan
+      // everything found so far on this run, on the walk or in a scan
+      for (const f of [...scout.tripFound, ...scout.targets]) if (!scout.lastFound.includes(f)) scout.lastFound.push(f);
+      scout.tripFound = [];
       clearFog(buddy.position.x, buddy.position.z, SCAN_RANGE * 1.3);
       scout.scannedAt = { x: buddy.position.x, z: buddy.position.z };
       rings.forEach(r => { r.visible = false; });
+      // on to the next stop, if there is one we can reach; otherwise home
+      let next = null;
+      while (++scout.stop < scout.stops.length) {
+        const st = scout.stops[scout.stop];
+        next = findPath(buddy.position.x, buddy.position.z, st.x, st.z);
+        if (next) break;
+      }
+      if (next) { scout.path = next; scout.seg = 0; setState('out'); return; }
       scout.path = findPath(buddy.position.x, buddy.position.z, HOME.x, HOME.z) || [];
       scout.path.push({ x: HOME.x, z: HOME.z }); // finish exactly on its parking spot
       scout.seg = 0;
