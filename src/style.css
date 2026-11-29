@@ -99,7 +99,18 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #buildMenu[hidden] { display: none; }
 #buildMenu {
   position: fixed; right: calc(max(16px, env(safe-area-inset-right, 0px)) + 150px); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px + 0px);
-  display: flex; flex-direction: column; gap: 8px; width: min(330px, calc(100% - 190px)); max-height: 60vh;
+  display: flex; flex-direction: column; gap: 8px; width: min(330px, calc(100% - 190px));
+  /* never taller than the space between the counters at the top and the buttons at the bottom; scroll the rest */
+  max-height: calc(100vh - 74px - 76px); max-height: calc(100dvh - env(safe-area-inset-bottom, 0px) - 74px - 76px);
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+  padding-right: 4px; scrollbar-width: thin; scrollbar-color: rgba(190, 220, 255, 0.4) transparent;
+}
+#buildMenu .card { flex-shrink: 0; }
+/* short screens (a tablet held sideways): slimmer cards so more fit */
+@media (max-height: 820px) {
+  #buildMenu .card { padding: 7px 12px; gap: 10px; }
+  #buildMenu .pic { font-size: 1.5rem; }
+  #buildMenu small { font-size: 0.74rem; }
 }
 #buildMenu .card {
   display: flex; gap: 12px; align-items: center; text-align: left; cursor: pointer; color: var(--ink);
@@ -115,6 +126,6 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #buildMenu small { color: var(--ink-dim); font-size: 0.8rem; }
 #buildMenu .costs { display: flex; gap: 8px; font-weight: 600; font-size: 0.86rem; margin-top: 2px; }
 #buildMenu .cost.lacking { color: #ffb08a; }
-@media (max-width: 640px) { #buildMenu { right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 330px); width: calc(100% - 32px); } }
+@media (max-width: 640px) { #buildMenu { right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 330px); width: calc(100% - 32px); max-height: calc(100dvh - 330px - 100px); } }
 /* keep the found-spots label from spilling over the build menu: it sits above the buttons, no wider than they are */
 .scout span { max-width: 132px; text-align: center; white-space: normal; line-height: 1.25; border-radius: 12px; }
