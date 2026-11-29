@@ -94,3 +94,27 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   .scout { bottom: calc(env(safe-area-inset-bottom, 0px) + 180px); }
   #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 300px); }
 }
+/* Build: second action button, and the menu of buildings that opens beside it */
+#build { background: linear-gradient(180deg, #a8f5d8, #49d3b0); border-color: #dffff4; box-shadow: 0 6px 22px rgba(70, 220, 180, 0.4); }
+#buildMenu[hidden] { display: none; }
+#buildMenu {
+  position: fixed; right: calc(max(16px, env(safe-area-inset-right, 0px)) + 150px); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px + 0px);
+  display: flex; flex-direction: column; gap: 8px; width: min(330px, calc(100% - 190px)); max-height: 60vh;
+}
+#buildMenu .card {
+  display: flex; gap: 12px; align-items: center; text-align: left; cursor: pointer; color: var(--ink);
+  background: rgba(10, 30, 45, 0.82); border: 1px solid var(--edge); border-radius: 16px; padding: 10px 14px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-family: var(--font-body);
+}
+#buildMenu .card:hover { border-color: var(--amber); }
+#buildMenu .card:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#buildMenu .card.short { opacity: 0.72; }
+#buildMenu .pic { font-size: 1.9rem; line-height: 1; }
+#buildMenu .txt { display: flex; flex-direction: column; gap: 3px; }
+#buildMenu b { font: 600 1.02rem var(--font-display); }
+#buildMenu small { color: var(--ink-dim); font-size: 0.8rem; }
+#buildMenu .costs { display: flex; gap: 8px; font-weight: 600; font-size: 0.86rem; margin-top: 2px; }
+#buildMenu .cost.lacking { color: #ffb08a; }
+@media (max-width: 640px) { #buildMenu { right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 330px); width: calc(100% - 32px); } }
+/* keep the found-spots label from spilling over the build menu: it sits above the buttons, no wider than they are */
+.scout span { max-width: 132px; text-align: center; white-space: normal; line-height: 1.25; border-radius: 12px; }
