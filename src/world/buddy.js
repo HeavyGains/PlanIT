@@ -9,10 +9,13 @@ import { block } from '../grid.js';
 import { findPath } from '../game/pathfind.js';
 import { spots, reveal } from '../game/resources.js';
 import { clearFog } from '../game/fog.js';
+import { KINDS } from '../game/resources.js';
+import { GOODS, goodFor, addStock } from '../game/inventory.js';
 
 const HEIGHT = 0.8;      // metres: about knee-high to a colonist (the model itself is 1 unit tall)
 const SPEED = 4.6;       // metres per second at a trot
 const SCAN_TIME = 3.2;   // seconds spent scanning
+const GATHER_TIME = 2.6; // seconds spent collecting at a spot
 export const SCAN_RANGE = 10;   // metres: how far the scanner reaches around the buddy
 const TRAIL_RANGE = 4;         // metres: how much it notices to each side simply by walking past
 
@@ -52,8 +55,8 @@ const rings = [0, 1, 2].map(() => {
 });
 
 // ---------- scouting ----------
-// state: 'idle' | 'out' | 'scan' | 'back'
-export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], tripFound: [], cleared: 0, onFind: null };
+// state: 'idle' | 'out' | 'scan' | 'back' (scouting)  or  'fetch' | 'gather' | 'carry' (collecting from a spot)
+export const scout = { state: 'idle', path: null, seg: 0, timer: 0, targets: [], onChange: null, lastFound: [], tripFound: [], cleared: 0, onFind: null, job: null, onDeliver: null };
 const setState = s => { scout.state = s; scout.onChange && scout.onChange(s); };
 
 export const canScout = () => scout.state === 'idle';
@@ -67,6 +70,20 @@ export function startScoutAt(x, z) {
   setState('out');
   return true;
 }
+
+// Send the buddy to collect from a found spot. It walks there, gathers a load, and carries it home.
+export function startGather(spot) {
+  if (!canScout() || !spot.found) return false;
+  const path = findPath(buddy.position.x, buddy.position.z, spot.x, spot.z);
+  if (!path) return false;
+  scout.path = path; scout.seg = 1; scout.tripFound = [];
+  scout.job = { spot, good: goodFor(spot.kind) };
+  setState('fetch');
+  return true;
+}
+// the load it carries: a small glowing bundle above its back, in the colour of what it collected
+const cargo = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.3, flatShading: true }));
+cargo.position.set(0, 0.56, -0.4); // strapped to its back, clear of the antenna cargo.visible = false; buddy.add(cargo);
 
 // Walk along scout.path. Returns true when the end is reached.
 function walk(dt) {
@@ -130,14 +147,41 @@ export function updateBuddy(t, dt) {
     }
   } else if (scout.state === 'back') {
     if (walk(dt)) { buddy.position.x = HOME.x; buddy.position.z = HOME.z; setState('idle'); }
+  } else if (scout.state === 'fetch') {
+    if (walk(dt)) { scout.timer = 0; setState('gather'); }
+  } else if (scout.state === 'gather') {
+    scout.timer += dt;
+    const spot = scout.job.spot;
+    turnToward(Math.atan2(spot.x - buddy.position.x, spot.z - buddy.position.z), dt);
+    spot.group.scale.setScalar(1 + Math.sin(scout.timer * 9) * 0.035); // the spot jiggles while it is being worked
+    // the load grows on the buddy's back as it collects
+    const k = Math.min(1, scout.timer / GATHER_TIME);
+    cargo.visible = true; cargo.material.color.setHex(KINDS[spot.kind].color); cargo.material.emissive.setHex(KINDS[spot.kind].color);
+    cargo.scale.setScalar(0.2 + 0.8 * k);
+    if (scout.timer >= GATHER_TIME) {
+      spot.group.scale.setScalar(1);
+      scout.path = findPath(buddy.position.x, buddy.position.z, HOME.x, HOME.z) || [{ x: buddy.position.x, z: buddy.position.z }, { x: HOME.x, z: HOME.z }];
+      scout.seg = 1;
+      setState('carry');
+    }
+  } else if (scout.state === 'carry') {
+    cargo.rotation.y += dt * 2;
+    if (walk(dt)) {
+      buddy.position.x = HOME.x; buddy.position.z = HOME.z; cargo.visible = false;
+      const { good, spot } = scout.job, amount = GOODS[good].load;
+      addStock(good, amount);
+      scout.job = null;
+      scout.onDeliver && scout.onDeliver(good, amount, spot);
+      setState('idle');
+    }
   } else {
     turnToward(HOME.facing + Math.sin(t * 0.45) * 0.35, dt); // slowly looks left and right
   }
 
   // --- how it moves its body ---
   if (!parts.Body) return; // model not loaded yet
-  const moving = scout.state === 'out' || scout.state === 'back', scanning = scout.state === 'scan';
-  const bounce = moving ? Math.abs(Math.sin(t * 13)) * 0.035 : Math.sin(t * 2.4) * 0.012;
+  const moving = ['out', 'back', 'fetch', 'carry'].includes(scout.state), scanning = scout.state === 'scan', gathering = scout.state === 'gather';
+  const bounce = moving ? Math.abs(Math.sin(t * 13)) * 0.035 : gathering ? Math.abs(Math.sin(t * 8)) * 0.05 : Math.sin(t * 2.4) * 0.012; // a busy little hop while collecting
   for (const n of ['Body', 'Screen']) parts[n].node.position.y = parts[n].y + bounce;
   const a = parts.Antenna;
   if (a) {
@@ -150,7 +194,7 @@ export function updateBuddy(t, dt) {
     }
   }
   // legs: a quick trot when moving (diagonal pairs together), an occasional happy shuffle when idle
-  const cycle = t % 7, shuffle = !moving && !scanning && cycle < 1.5 ? Math.sin(cycle / 1.5 * Math.PI) : 0;
+  const cycle = t % 7, shuffle = !moving && !scanning && !gathering && cycle < 1.5 ? Math.sin(cycle / 1.5 * Math.PI) : 0;
   const swing = moving ? 0.55 : 0.32 * shuffle, rate = moving ? 15 : 11;
   [['LegFL', 0], ['LegBR', 0], ['LegFR', Math.PI], ['LegBL', Math.PI]].forEach(([n, phase]) => {
     const p = parts[n]; if (!p) return;
