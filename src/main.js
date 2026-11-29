@@ -19,6 +19,7 @@ import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
+import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
@@ -215,6 +216,46 @@ function updateMeters(dt) {
 }
 life.onWarn = text => say(text, 8);
 
+// ---------- missions ----------
+const missionsEl = document.getElementById('missions'), levelEl = document.getElementById('level');
+const pointsTag = document.createElement('div'); pointsTag.className = 'good'; pointsTag.title = 'Science Points';
+stockBar.append(pointsTag);
+const finishing = new Map(); // mission id -> card that is showing its "Done!" moment
+function drawMissions() {
+  levelEl.textContent = `${LEVELS[progress.level].name}`;
+  pointsTag.innerHTML = `<span class="icon" aria-hidden="true">⭐</span><span class="n" aria-label="Science Points">${progress.points}</span>`;
+  const keep = [...finishing.values()];
+  missionsEl.innerHTML = '';
+  for (const c of keep) missionsEl.append(c);
+  for (const m of current()) {
+    const n = Math.min(m.goal, m.count());
+    const card = document.createElement('button'); card.type = 'button'; card.className = 'mission';
+    card.innerHTML = `<span class="tick" aria-hidden="true"></span><span class="what">${m.text}</span>` + (m.goal > 1 ? `<span class="prog">${n} / ${m.goal}</span>` : '');
+    card.onclick = () => say(m.hint, 10);
+    missionsEl.append(card);
+  }
+}
+onComplete(m => {
+  const card = document.createElement('div'); card.className = 'mission done';
+  card.innerHTML = `<span class="tick" aria-hidden="true">✓</span><span class="what">${m.text}</span><span class="prog">+${POINTS_PER_MISSION} ⭐</span>`;
+  finishing.set(m.id, card);
+  setTimeout(() => { finishing.delete(m.id); drawMissions(); }, 2600);
+  pointsTag.classList.add('bump'); setTimeout(() => pointsTag.classList.remove('bump'), 450);
+  drawMissions();
+});
+onLevelUp(level => {
+  say(`Hooray! Your colony is now ${/^[AEIOU]/.test(level.name) ? 'an' : 'a'} ${level.name}! New missions are waiting.`, 9);
+  levelEl.classList.add('bump'); setTimeout(() => levelEl.classList.remove('bump'), 1200);
+  drawMissions();
+});
+work.onDeliver = ((before) => (good, amount, spot) => { progress.hauled[good] = (progress.hauled[good] || 0) + amount; before && before(good, amount, spot); })(work.onDeliver);
+let missionClock = 0;
+function updateMissions(dt) {
+  missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
+  checkMissions(); drawMissions();
+}
+drawMissions();
+
 // ---------- save and load ----------
 document.getElementById('newGame').onclick = () => {
   if (confirm('Start a brand new colony? The one you have now will be gone for good.')) newGame();
@@ -222,7 +263,7 @@ document.getElementById('newGame').onclick = () => {
 loadGame().then(({ loaded, unfinished }) => {
   for (const site of unfinished) sendBuilder(site);   // the builder bot carries on where it left off
   for (const good of Object.keys(stock)) addStock(good, 0); // refresh the counters
-  syncScout();
+  syncScout(); drawMissions();
   if (loaded) say('Welcome back! Your colony is just as you left it.', 6);
   startAutosave(10);
 });
@@ -321,6 +362,7 @@ function tick() {
   updateBuildings(t * m, dt * m);
   updateLife(dt * m);
   updateMeters(dt);
+  updateMissions(dt);
   updateResources(t * m, dt);
   updateFog(t * m);
   if (follow) { // glide the view along with the buddy
@@ -350,4 +392,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console

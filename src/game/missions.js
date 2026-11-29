@@ -1,0 +1,71 @@
+// Missions: a short list of things to do next, shown as cards. Finishing one earns Science Points,
+// and finishing every mission of a level takes the colony up to the next level.
+// Each mission has a check that looks at the colony; `goal` turns it into "3 / 10" style progress.
+import { spots } from './resources.js';
+import { placed } from './buildings.js';
+import { life } from './life.js';
+
+const found = kind => spots.filter(s => s.found && (!kind || s.kind === kind)).length;
+const built = type => placed.filter(p => p.state === 'done' && p.type === type).length;
+
+export const LEVELS = [
+  { name: 'Landing Site', next: 'Outpost' },
+  { name: 'Outpost', next: 'Base' },
+  { name: 'Base', next: 'Village' },
+];
+
+// Level 0 gets the colony safely started; level 1 makes it self-sufficient.
+export const MISSIONS = [
+  { id: 'scout',  level: 0, text: 'Send your buddy scouting',            goal: 1,  count: () => found(),
+    hint: 'Press Scout, tap up to 3 places on the snow, then press Go! Your buddy scans each place for hidden spots.' },
+  { id: 'solar',  level: 0, text: 'Build a Solar Panel',                 goal: 1,  count: () => built('solar'),
+    hint: 'Press Build and choose Solar Panel. It can go on any open snow you have scouted. The battery will thank you!' },
+  { id: 'ice',    level: 0, text: 'Find an ice field',                   goal: 1,  count: () => found('ice'),
+    hint: 'Ice fields are blue blocks of ice. Send your buddy to scout new places to find one.' },
+  { id: 'haul',   level: 0, text: 'Haul ice back to the base',           goal: 10, count: () => progress.hauled.ice,
+    hint: 'Tap a found ice field and the hauler bot drives out, loads up and brings the ice home.' },
+  { id: 'water',  level: 0, text: 'Build a Water Station',               goal: 1,  count: () => built('waterStation'),
+    hint: 'Press Build and choose Water Station. Put it inside the glowing ring round an ice field.' },
+  { id: 'algae',  level: 0, text: 'Find an algae pool',                  goal: 1,  count: () => found('algae'),
+    hint: 'Algae pools glow green. Keep scouting!' },
+  { id: 'air',    level: 0, text: 'Build an Air Maker',                  goal: 1,  count: () => built('airMaker'),
+    hint: 'Press Build and choose Air Maker. Put it inside the glowing ring round an algae pool.' },
+  { id: 'power',  level: 1, text: 'Make more power than you use',        goal: 1,  count: () => (life.powerMade > 0 && life.powerMade >= life.powerNeeded ? 1 : 0),
+    hint: 'Look at the Power meter: the first number is what you make, the second what you need. Build solar panels, or a Geothermal Plant beside a steam vent.' },
+  { id: 'vent',   level: 1, text: 'Find a steam vent',                   goal: 1,  count: () => found('vent'),
+    hint: 'Steam vents puff white steam from a ring of dark rock. Scout farther out!' },
+  { id: 'geo',    level: 1, text: 'Build a Geothermal Plant',            goal: 1,  count: () => built('geothermal'),
+    hint: 'It needs a glow crystal. Find golden glow crystals, haul one home, then build beside a steam vent.' },
+  { id: 'green',  level: 1, text: 'Build a Greenhouse',                  goal: 1,  count: () => built('greenhouse'),
+    hint: 'Press Build and choose Greenhouse. It needs some algae, so haul from an algae pool first.' },
+  { id: 'tanks',  level: 1, text: 'Get air and water both filling up',   goal: 1,  count: () => (life.airRate > 0 && life.waterRate > 0 ? 1 : 0),
+    hint: 'Both the Air and Water numbers should be green. Build more Air Makers or Water Stations if one is orange.' },
+  { id: 'explore', level: 1, text: 'Discover spots across the island',   goal: 8,  count: () => found(),
+    hint: 'Send your buddy on long scouting runs with three stops to cover more ground.' },
+];
+export const POINTS_PER_MISSION = 10;
+export const SHOWN = 3; // how many cards are on screen at once
+
+export const progress = { done: [], points: 0, level: 0, hauled: { ice: 0, algae: 0, crystal: 0 } };
+export const missionsFor = level => MISSIONS.filter(m => m.level === level);
+// The cards to show: the first few unfinished missions of the current level.
+export const current = () => missionsFor(progress.level).filter(m => !progress.done.includes(m.id)).slice(0, SHOWN);
+
+const listeners = { complete: [], level: [] };
+export const onComplete = fn => listeners.complete.push(fn);
+export const onLevelUp = fn => listeners.level.push(fn);
+
+// Check the shown missions; finish any that are done, and level up when a level's list is empty.
+export function checkMissions() {
+  for (const m of current()) {
+    if (Math.min(m.goal, m.count()) >= m.goal) {
+      progress.done.push(m.id); progress.points += POINTS_PER_MISSION;
+      listeners.complete.forEach(fn => fn(m));
+    }
+  }
+  const left = missionsFor(progress.level).filter(m => !progress.done.includes(m.id));
+  if (!left.length && progress.level < LEVELS.length - 1 && missionsFor(progress.level).length) {
+    progress.level++;
+    listeners.level.forEach(fn => fn(LEVELS[progress.level]));
+  }
+}
