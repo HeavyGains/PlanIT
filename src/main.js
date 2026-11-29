@@ -18,6 +18,7 @@ import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
+import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
@@ -214,6 +215,18 @@ function updateMeters(dt) {
 }
 life.onWarn = text => say(text, 8);
 
+// ---------- save and load ----------
+document.getElementById('newGame').onclick = () => {
+  if (confirm('Start a brand new colony? The one you have now will be gone for good.')) newGame();
+};
+loadGame().then(({ loaded, unfinished }) => {
+  for (const site of unfinished) sendBuilder(site);   // the builder bot carries on where it left off
+  for (const good of Object.keys(stock)) addStock(good, 0); // refresh the counters
+  syncScout();
+  if (loaded) say('Welcome back! Your colony is just as you left it.', 6);
+  startAutosave(10);
+});
+
 crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
@@ -337,4 +350,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console

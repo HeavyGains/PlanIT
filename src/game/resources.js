@@ -156,6 +156,8 @@ export function reveal(spot) {
   spot.found = true; spot.group.visible = true; spot.group.scale.setScalar(0.01);
   animated.pops.push({ spot, t: 0 });
 }
+// For loading a saved game: show a found spot straight away.
+export function revealNow(spot) { spot.found = true; spot.group.visible = true; spot.group.scale.setScalar(1); }
 export const foundCount = () => spots.filter(s => s.found).length;
 
 export function updateResources(t, dt) {

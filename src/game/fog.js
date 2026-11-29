@@ -77,6 +77,25 @@ export function isExplored(x, z) {
   if (px < 0 || py < 0 || px >= mapCanvas.width || py >= mapCanvas.height) return false;
   return mapCtx.getImageData(Math.floor(px), Math.floor(py), 1, 1).data[0] > 128;
 }
+// For saving: the explored map as a small picture. For loading: draw it back at full size.
+export function fogSnapshot() {
+  const small = document.createElement('canvas'); small.width = mapCanvas.width / 2; small.height = mapCanvas.height / 2;
+  small.getContext('2d').drawImage(mapCanvas, 0, 0, small.width, small.height);
+  return small.toDataURL('image/png');
+}
+export function fogRestore(dataUrl) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      mapCtx.globalCompositeOperation = 'source-over';
+      mapCtx.imageSmoothingEnabled = true;
+      mapCtx.drawImage(img, 0, 0, mapCanvas.width, mapCanvas.height);
+      mapTex.needsUpdate = true; resolve(true);
+    };
+    img.onerror = () => resolve(false);
+    img.src = dataUrl;
+  });
+}
 export function updateFog(t) { for (const m of sheets) m.uniforms.uTime.value = t; }
 
 // The colony knows its own neighbourhood from the start.
