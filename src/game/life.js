@@ -7,8 +7,10 @@
 import { placed } from './buildings.js';
 
 export const COLONISTS = 3;
-export const TANK = 100;               // size of the air and water tanks
-export const BATTERY = 240;            // how much power the landing pod's battery holds
+// The landing pod arrives with full tanks and a full battery: enough to last about 15 minutes of air and water
+// and about 10 minutes of power with nothing built, so the opening is relaxed.
+export const TANK = 300;               // size of the air and water tanks
+export const BATTERY = 1200;           // how much power the landing pod's battery holds
 const USE = { air: 0.1, water: 0.1 };  // per colonist per second
 const MAKE = { airMaker: 0.4, waterStation: 0.4 }; // per running machine per second (enough for 4 colonists)
 export const POWER_USE = { dome: 2, airMaker: 2, waterStation: 2, greenhouse: 1, solar: 0, geothermal: 0 };
@@ -16,7 +18,7 @@ export const POWER_MAKE = { solar: 1.5, geothermal: 8 };
 
 export const life = {
   colonists: COLONISTS,
-  air: 70, water: 70, battery: BATTERY,     // tank levels
+  air: TANK, water: TANK, battery: BATTERY, // tank levels: everything starts full
   airRate: 0, waterRate: 0,                 // change per second right now (+ filling, − emptying)
   powerMade: 0, powerUsed: 0, powerNeeded: 0,
   onWarn: null,                              // (text) => void, for friendly warnings
