@@ -58,7 +58,12 @@ let ramp;
   const hinge = new THREE.Group(); hinge.position.set(0, 1.15, 1.38); shuttle.add(hinge);
   add(new RoundedBoxGeometry(0.9, 0.08, 1.5, 2, 0.03), paintedMetal, 0, 0, 0.75, hinge);
   ramp = hinge;
-  add(new RoundedBoxGeometry(0.95, 1.4, 0.06, 2, 0.03), orange, 0, 1.85, 1.43);                       // door frame
+  // the doorway: an orange frame round a dark opening with warm cabin light inside. The ramp covers it in flight.
+  const inside = new THREE.MeshStandardMaterial({ color: 0x1a1420, roughness: 0.9, emissive: 0x5a3010, emissiveIntensity: 0.6 });
+  add(new THREE.BoxGeometry(0.84, 1.3, 0.3), inside, 0, 1.82, 1.36).castShadow = false;                 // the opening, set into the hull
+  for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.1, 1.42, 0.1, 2, 0.03), orange, sx * 0.47, 1.83, 1.5); // frame sides
+  add(new RoundedBoxGeometry(1.04, 0.1, 0.1, 2, 0.03), orange, 0, 2.54, 1.5);                         // frame top
+  const cabin = new THREE.PointLight(0xffb066, 0, 4, 2); cabin.position.set(0, 1.9, 1.1); shuttle.add(cabin); shuttle.userData.cabin = cabin;
   // engine flame: two glowing cones that flicker while it flies
   const flameMat = new THREE.MeshBasicMaterial({ color: 0xffc36b, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
   for (const [r, h] of [[0.55, 1.8], [0.3, 2.6]]) { const f = add(new THREE.ConeGeometry(r, h, 14, 1, true), flameMat, 0, 0.6 - h / 2, 0); f.rotation.x = Math.PI; f.castShadow = false; flames.push(f); }
@@ -126,6 +131,7 @@ export function updateShuttle(t, dt) {
   const flying = arrival.phase === 'descend' || arrival.phase === 'leave';
   for (const f of flames) { f.visible = flying; f.scale.y = 0.85 + Math.random() * 0.3; }
   shuttle.userData.light.intensity = flying ? 30 : 0;
+  shuttle.userData.cabin.intensity = ['open', 'walkout', 'waiting', 'walkin', 'closing'].includes(arrival.phase) ? 4 : 0;
   // dust
   if (dust.t < 1) {
     dust.t = Math.min(1, dust.t + dt / 2.2);
@@ -154,11 +160,13 @@ export function updateShuttle(t, dt) {
       // the newcomer appears at the top of the ramp and walks down and out
       walker = new THREE.Group();
       colonistModel.then(model => { const m = model.clone(); walker.add(m); });
-      const start = shuttle.localToWorld(new THREE.Vector3(0, 0, 1.4)).sub(island.position);
+      const start = shuttle.localToWorld(new THREE.Vector3(0, 0, 1.35)).sub(island.position);
+      arrival.rampTop = { x: start.x, z: start.z };
       walker.position.set(start.x, 0, start.z); walker.rotation.y = shuttle.rotation.y;
       walkerHolder.add(walker);
       const stand = { x: PAD.x + 4.2, z: PAD.z + 2.4 };
-      const foot = shuttle.localToWorld(new THREE.Vector3(0, 0, 3.2)).sub(island.position);
+      const foot = shuttle.localToWorld(new THREE.Vector3(0, 0, 3.0)).sub(island.position);
+      arrival.rampFoot = { x: foot.x, z: foot.z };
       arrival.path = [{ x: foot.x, z: foot.z }, ...(findPath(foot.x, foot.z, stand.x, stand.z) || [stand])];
       arrival.seg = 0; arrival.phase = 'walkout';
     }
@@ -188,7 +196,14 @@ export function updateShuttle(t, dt) {
   // the walker bobs along as they walk, and sways a little while waiting
   if (walker) {
     const moving = arrival.phase === 'walkout' || arrival.phase === 'walkin';
-    walker.position.y = moving ? Math.abs(Math.sin(t * 9)) * 0.06 : 0;
+    // on the ramp, the walker's feet follow its slope from the doorway (1.15 m up) down to the snow
+    let onRamp = 0;
+    if (arrival.rampTop && arrival.phase === 'walkout') {
+      const len = Math.hypot(arrival.rampFoot.x - arrival.rampTop.x, arrival.rampFoot.z - arrival.rampTop.z);
+      const along = Math.hypot(walker.position.x - arrival.rampTop.x, walker.position.z - arrival.rampTop.z);
+      onRamp = Math.max(0, 1 - along / len) * 1.15;
+    }
+    walker.position.y = onRamp + (moving ? Math.abs(Math.sin(t * 9)) * 0.06 : 0);
     walker.rotation.z = moving ? Math.sin(t * 9) * 0.06 : Math.sin(t * 1.5) * 0.03;
   }
 }
