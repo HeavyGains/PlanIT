@@ -69,3 +69,28 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 }
 @media (max-width: 640px) { #toast { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); } }
 .scout button.choosing { background: linear-gradient(180deg, #ffd08a, #ffab45); border-color: #fff0d6; box-shadow: 0 6px 22px rgba(255, 170, 70, 0.45); }
+/* what the colony has in store: a row of counters, top right */
+#stock {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 46%;
+}
+#stock .good {
+  display: flex; align-items: center; gap: 6px; font: 600 1rem var(--font-display); color: var(--ink);
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 12px; padding: 6px 11px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: transform 0.25s, border-color 0.25s;
+}
+#stock .good .icon { font-size: 1.05rem; line-height: 1; }
+#stock .good.bump { transform: scale(1.18); border-color: var(--amber); }
+#toast { top: calc(env(safe-area-inset-top, 0px) + 66px); }
+@media (max-width: 900px) {
+  .chip { max-width: 50%; }
+  .chip p { font-size: 0.74rem; }
+}
+/* phones: keep the title chip small so the counters fit beside it, and lift Scout above the wrapped button row */
+@media (max-width: 640px) {
+  .chip { max-width: 44%; }
+  .chip p { display: none; }
+  #stock { max-width: 52%; }
+  .scout { bottom: calc(env(safe-area-inset-bottom, 0px) + 180px); }
+  #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 300px); }
+}
