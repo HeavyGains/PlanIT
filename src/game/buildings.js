@@ -11,17 +11,39 @@ import { BASE } from '../world/layout.js';
 import { grid, block, TILE, refreshTile } from '../grid.js';
 import { stock, addStock } from './inventory.js';
 import { isExplored } from './fog.js';
+import { spots, KINDS, animated } from './resources.js';
 
+// Each machine works on one kind of natural spot and has to be built close to it (within NEAR metres).
+// The science behind each one is shown when it is finished.
+export const NEAR = 8;
 export const BUILDINGS = {
-  airMaker: {
-    name: 'Air Maker', icon: '🌬️', cost: { ice: 10, energy: 3 }, size: 2, pipe: 0x9ff5e0,
-    blurb: 'Splits ice into oxygen for the colony to breathe.',
-  },
   waterStation: {
-    name: 'Water Station', icon: '💧', cost: { ice: 10, energy: 3 }, size: 2, pipe: 0x6fb8ff,
-    blurb: 'Melts ice into clean drinking water.',
+    name: 'Water Station', icon: '💧', cost: { ice: 10 }, size: 2, pipe: 0x6fb8ff, source: 'ice',
+    blurb: 'Melts ice into clean drinking water. Build it beside an ice field.',
+    fact: 'Ice is just frozen water. Warm it up, filter it, and you can drink it!',
+  },
+  airMaker: {
+    name: 'Air Maker', icon: '🌬️', cost: { ice: 6, algae: 4 }, size: 2, pipe: 0x9ff5e0, source: 'algae',
+    blurb: 'Grows algae under lamps to make oxygen. Build it beside an algae pool.',
+    fact: 'Algae are tiny plants. They breathe in carbon dioxide and breathe out oxygen. That is photosynthesis, and real space scientists use it to make air!',
+  },
+  geothermal: {
+    name: 'Geothermal Plant', icon: '♨️', cost: { ice: 12, crystal: 1 }, size: 2, pipe: 0xffb46a, source: 'vent',
+    blurb: 'Steam from deep underground spins a turbine to make electricity. Build it beside a steam vent.',
+    fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
   },
 };
+// The found spot a building here would use: the nearest one of the right kind, within NEAR metres, not already in use.
+export function sourceFor(type, x, z) {
+  const kind = BUILDINGS[type].source;
+  let best = null, bestD = Infinity;
+  for (const s of spots) {
+    if (!s.found || s.kind !== kind || s.usedBy) continue;
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d <= NEAR && d < bestD) { best = s; bestD = d; }
+  }
+  return best;
+}
 export const canAfford = type => Object.entries(BUILDINGS[type].cost).every(([good, n]) => stock[good] >= n);
 
 // ---------- utility hub: where every conduit ends, on the dome's east side ----------
@@ -65,6 +87,26 @@ function buildModel(type) {
     }
     add(new RoundedBoxGeometry(0.5, 0.6, 0.4, 2, 0.05), metal, -0.62, 0.44, 0.55);                                  // control box
     add(new THREE.BoxGeometry(0.26, 0.1, 0.03), glowMat(0x7dffb0), -0.62, 0.56, 0.76);
+  } else if (type === 'geothermal') {
+    // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
+    add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
+    add(new THREE.CylinderGeometry(0.4, 0.4, 0.7, 18), metal, 0.35, 0.62, 0).rotation.z = Math.PI / 2;           // turbine casing (lying down)
+    const rotor = add(new THREE.BoxGeometry(0.06, 0.66, 0.12), composite, 0.74, 0.62, 0);                          // turbine blades turning at the end
+    const rotor2 = add(new THREE.BoxGeometry(0.06, 0.12, 0.66), composite, 0.74, 0.62, 0);
+    spinners.push({ mesh: rotor, speed: 11, axis: 'x', owner: g }, { mesh: rotor2, speed: 11, axis: 'x', owner: g });
+    add(new THREE.TorusGeometry(0.42, 0.05, 6, 20), glowMat(0xffa24a), 0.72, 0.62, 0).rotation.y = Math.PI / 2;     // hot ring round the rotor
+    add(new THREE.CylinderGeometry(0.2, 0.26, 1.9, 14), paintedMetal, -0.45, 0.95, -0.55);                            // cooling stack
+    add(new THREE.TorusGeometry(0.21, 0.04, 6, 14), glowMat(0xffa24a), -0.45, 1.6, -0.55).rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.11, 0.11, 0.9, 10), metal, -0.75, 0.32, 0.45).rotation.z = Math.PI / 2;        // steam pipe down to the vent
+    add(new RoundedBoxGeometry(0.42, 0.46, 0.34, 2, 0.05), metal, 0.45, 0.37, -0.62);                              // control box
+    add(new THREE.BoxGeometry(0.22, 0.09, 0.03), glowMat(0xffd36a), 0.45, 0.48, -0.44);
+    // steam from the top of the stack, only once it is running
+    const n = 22, pos = new Float32Array(n * 3), seed = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos.set([-0.45 + (Math.random() - 0.5) * 0.2, 1.9, -0.55 + (Math.random() - 0.5) * 0.2], i * 3); seed.set([Math.random(), Math.random(), Math.random()], i * 3); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
+    const puff = new THREE.Points(geo, animated.steam); puff.frustumCulled = false; puff.visible = false; g.add(puff);
+    g.userData.steam = puff;
   } else {
     add(new THREE.CylinderGeometry(0.2, 0.62, 0.7, 16, 1, true), paintedMetal, -0.35, 1.3, -0.3).material.side = THREE.DoubleSide; // ice hopper
     add(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 16), metal, -0.35, 0.58, -0.3);                                   // melter
@@ -152,9 +194,15 @@ export function checkPlace(type, tile) {
   if (footprint.some(t => !t || !t.open)) return { ok: false, why: 'That ground is taken. Pick open snow.' };
   const c = footprintCentre(type, tile);
   if (!isExplored(c.x, c.z)) return { ok: false, why: 'Scout that ground first. You can only build where the fog has cleared.' };
+  const b = BUILDINGS[type], source = sourceFor(type, c.x, c.z);
+  if (!source) {
+    const kind = KINDS[b.source].name.toLowerCase();
+    const any = spots.some(s => s.found && s.kind === b.source && !s.usedBy);
+    return { ok: false, why: any ? `The ${b.name} has to be close to a ${kind}. Look for the glowing rings.` : `The ${b.name} needs a ${kind}, and you have not found a free one yet. Keep scouting!` };
+  }
   const run = routeConduit(footprint);
   if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.' };
-  return { ok: true, footprint, run };
+  return { ok: true, footprint, run, source };
 }
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
@@ -168,12 +216,36 @@ export function place(type, tile) {
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   island.add(group);
-  const site = { type, x: c.x, z: c.z, group, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run };
+  check.source.usedBy = type; // one machine per spot
+  const site = { type, x: c.x, z: c.z, group, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
 }
 
 export function updateBuildings(t, dt) {
-  for (const s of spinners) if (placed.some(p => p.group === s.owner && p.state === 'done')) s.mesh.rotation.y += s.speed * dt;
+  for (const s of spinners) if (placed.some(p => p.group === s.owner && p.state === 'done')) s.mesh.rotation[s.axis || 'y'] += s.speed * dt;
+  for (const p of placed) if (p.group.userData.steam) p.group.userData.steam.visible = p.state === 'done';
+  for (const r of rings) r.material.opacity = 0.45 + 0.25 * Math.sin(t * 3);
   for (const g of conduitGlows) g.emissiveIntensity = 0.85 + 0.35 * Math.sin(t * 3);
+}
+
+// ---------- glowing rings that show where a building may go ----------
+const ringMat = new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+const rings = [];
+// Show rings round every free spot that the chosen building can use (or hide them all with null).
+export function showSourceRings(type) {
+  for (const r of rings) r.visible = false;
+  if (!type) return;
+  const kind = BUILDINGS[type].source;
+  let n = 0;
+  for (const s of spots) {
+    if (!s.found || s.kind !== kind || s.usedBy) continue;
+    let r = rings[n];
+    if (!r) {
+      r = new THREE.Mesh(new THREE.RingGeometry(NEAR - 0.25, NEAR, 64), ringMat.clone());
+      r.rotation.x = -Math.PI / 2; r.renderOrder = 9; island.add(r); rings.push(r);
+    }
+    r.material.color.setHex(KINDS[kind].color);
+    r.position.set(s.x, 0.15, s.z); r.visible = true; n++;
+  }
 }

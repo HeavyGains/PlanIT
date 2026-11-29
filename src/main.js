@@ -16,7 +16,7 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from './world/buddy.js';
 import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
-import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings } from './game/buildings.js';
+import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
 import { GOODS, stock, onStockChange, goodFor, addStock } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
@@ -58,7 +58,7 @@ initGrid({
     if (!t) { hint.textContent = hintText; return; }
     // tapping a found resource spot says what it is and what it gives
     const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
-    hint.textContent = spot ? `${KINDS[spot.kind].name} · tap to send the hauler bot to collect ${GOODS[goodFor(spot.kind)].label.toLowerCase()}` : `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}`;
+    hint.textContent = spot ? `${KINDS[spot.kind].name} · ${spot.usedBy ? 'feeding your ' + BUILDINGS[spot.usedBy].name : 'gives ' + KINDS[spot.kind].gives}${goodFor(spot.kind) ? ' · tap to haul ' + GOODS[goodFor(spot.kind)].label.toLowerCase() : ''}` : `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}`;
   },
 });
 
@@ -114,6 +114,7 @@ onStockChange(good => {
 function collectFrom(tile) {
   const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
   if (!spot) return;
+  if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
   const what = GOODS[goodFor(spot.kind)].label.toLowerCase(), where = KINDS[spot.kind].name.toLowerCase();
   const result = sendHauler(spot);
   if (result === 'started') say(`The hauler bot is off to collect ${what} from the ${where}.`, 5);
@@ -149,8 +150,8 @@ function renderBuildMenu() {
     card.innerHTML = `<span class="pic" aria-hidden="true">${b.icon}</span><span class="txt"><b>${b.name}</b><small>${b.blurb}</small><span class="costs">${costs}</span></span>`;
     card.onclick = () => {
       if (!canAfford(type)) { say(`Not enough yet for the ${b.name}. Send the hauler bot to collect more.`, 5); return; }
-      placing = type; armed = null; buildMenu.hidden = true; syncBuild();
-      say(`Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
+      placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
+      say(`Place the ${b.name} inside one of the glowing rings. Blue means it fits.`, 10);
     };
     buildMenu.append(card);
   }
@@ -159,7 +160,7 @@ function syncBuild() {
   buildBtn.textContent = placing ? 'Cancel' : buildMenu.hidden ? 'Build' : 'Close';
   buildBtn.classList.toggle('choosing', !!placing);
 }
-function stopPlacing() { placing = null; armed = null; ghost.visible = false; syncBuild(); }
+function stopPlacing() { placing = null; armed = null; ghost.visible = false; showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
   if (placing) { stopPlacing(); toast.hidden = true; return; }
   if (choosing) setChoosing(false);
@@ -179,7 +180,7 @@ function placeAt(tile) {
   say(`The builder bot is on its way to build the ${b.name}.`, 6);
   stopPlacing();
 }
-crew.onDone = site => say(`${BUILDINGS[site.type].name} is built and connected to the base!`, 7);
+crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}`, 12);
 
 // Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
 function setChoosing(on) {
@@ -257,4 +258,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock }; // handy for testing from the browser console
+window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings }; // handy for testing from the browser console
