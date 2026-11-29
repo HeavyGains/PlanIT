@@ -92,13 +92,13 @@ export function initGrid({ island, camera, canvas, onHover, onPick }) {
     setHover(tileAt(o.x + d.x * s, o.z + d.z * s));
   }
   let down = null;
-  canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons === 0) pick(e); });
+  canvas.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && e.buttons === 0) { grid.hovering = true; pick(e); } });
   // A finger "leaves" the screen the moment it lifts, so only a mouse leaving clears the marker.
   // On a tablet the tapped tile stays marked until you tap somewhere else.
   canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') setHover(null); });
   canvas.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY } : null; }); // a second finger means pinch or slide, not a tap
   canvas.addEventListener('pointerup', e => { // a tap (not a drag) also picks a tile, for touch screens
-    const slop = e.pointerType === 'mouse' ? 6 : 14; // fingers wobble more than a mouse
+    const slop = e.pointerType === 'mouse' ? 10 : 16; // a click still counts if the hand wobbles a little
     if (down && e.isPrimary && Math.hypot(e.clientX - down.x, e.clientY - down.y) < slop) { pick(e); onPick && onPick(grid.hover); } // a click or tap chooses that tile
     down = null;
   });
