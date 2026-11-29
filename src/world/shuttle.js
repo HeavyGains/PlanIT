@@ -34,40 +34,63 @@ const padLights = [];
   clearFog(PAD.x, PAD.z, 9, 0.5); // the colony knows its own landing pad
 }
 
-// ---------- the shuttle: a chunky cream lander with an orange stripe, windows, three legs and a ramp ----------
+// ---------- the shuttle: a smooth cream lander with one orange band, round portholes, four legs and a ramp ----------
 const shuttle = new THREE.Group();
 const flames = [];
 let ramp;
 {
-  const cream = new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.55, emissive: 0x6d6452, emissiveIntensity: 0.35 }); // stays cream in the cold moonlight
-  const orange = new THREE.MeshStandardMaterial({ color: 0xff8a2a, roughness: 0.5, emissive: 0xb8480a, emissiveIntensity: 0.45 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x24344f, roughness: 0.1, metalness: 0.3, emissive: 0xffb469, emissiveIntensity: 0.35 });
+  const cream = new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.5, metalness: 0.1, emissive: 0x8a7f68, emissiveIntensity: 0.55, map: paintedMetal.map }); // stays cream in the cold moonlight
+  const orange = new THREE.MeshStandardMaterial({ color: 0xff8a2a, roughness: 0.45, emissive: 0xb8480a, emissiveIntensity: 0.45 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x5a6184, roughness: 0.5, metalness: 0.5 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2b44, roughness: 0.08, metalness: 0.4, emissive: 0xffb469, emissiveIntensity: 0.3 });
   const add = (geo, mat, x, y, z, parent = shuttle) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  add(new THREE.CylinderGeometry(1.25, 1.55, 2.0, 20), cream, 0, 2.0, 0);                            // body
-  add(new THREE.SphereGeometry(1.25, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), cream, 0, 3.0, 0).scale.y = 0.8; // nose
-  add(new THREE.CylinderGeometry(1.42, 1.48, 0.28, 20), orange, 0, 1.75, 0);                          // stripe
-  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + Math.PI / 4; const w = add(new THREE.CircleGeometry(0.22, 14), glass, Math.cos(a) * 1.3, 2.45, Math.sin(a) * 1.3); w.lookAt(Math.cos(a) * 5, 2.45, Math.sin(a) * 5); }
-  add(new THREE.CylinderGeometry(0.75, 1.0, 0.45, 16), darkMetal, 0, 0.82, 0);                         // engine bell
-  for (let i = 0; i < 3; i++) {                                                                       // three landing legs
-    const a = i / 3 * Math.PI * 2;
-    const leg = add(new RoundedBoxGeometry(0.16, 1.4, 0.16, 2, 0.04), metal, Math.cos(a) * 1.5, 0.75, Math.sin(a) * 1.5);
-    leg.rotation.z = Math.cos(a) * 0.35; leg.rotation.x = -Math.sin(a) * 0.35;
-    add(new THREE.CylinderGeometry(0.3, 0.34, 0.08, 12), darkMetal, Math.cos(a) * 1.75, 0.04, Math.sin(a) * 1.75);
+  // one smooth body, turned on a lathe: wide at the base, curving in to a rounded nose
+  const profile = [[0, 0.62], [1.42, 0.62], [1.58, 0.75], [1.62, 1.0], [1.58, 1.6], [1.46, 2.3], [1.24, 2.9], [0.94, 3.35], [0.58, 3.66], [0.24, 3.82], [0, 3.86]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  add(new THREE.LatheGeometry(profile, 40), cream, 0, 0, 0);
+  // a single orange band round the middle, and a thin dark seam above and below it
+  add(new THREE.CylinderGeometry(1.625, 1.63, 0.26, 40, 1, true), orange, 0, 1.18, 0).material.side = THREE.DoubleSide;
+  for (const y of [1.03, 1.33]) add(new THREE.TorusGeometry(1.627, 0.018, 4, 48), trim, 0, y, 0).rotation.x = Math.PI / 2;
+  // round portholes high up, each in a dark rim, angled to sit on the curved hull
+  for (let i = 0; i < 5; i++) {
+    const a = Math.PI / 2 + (i - 2) * 0.62 + (i === 2 ? Math.PI : 0); // two either side of the door, one round the back
+    const r = 1.47, y = 2.25, n = new THREE.Vector3(Math.sin(a), 0.24, Math.cos(a)).normalize();
+    const rim = add(new THREE.TorusGeometry(0.2, 0.045, 8, 20), trim, Math.sin(a) * r, y, Math.cos(a) * r);
+    rim.lookAt(rim.position.clone().add(n));
+    const pane = add(new THREE.CircleGeometry(0.19, 20), glass, Math.sin(a) * (r - 0.01), y, Math.cos(a) * (r - 0.01));
+    pane.lookAt(pane.position.clone().add(n));
   }
-  // ramp, hinged at the door; it folds up against the body in flight
-  const hinge = new THREE.Group(); hinge.position.set(0, 1.15, 1.38); shuttle.add(hinge);
-  add(new RoundedBoxGeometry(0.9, 0.08, 1.5, 2, 0.03), paintedMetal, 0, 0, 0.75, hinge);
-  ramp = hinge;
-  // the doorway: an orange frame round a dark opening with warm cabin light inside. The ramp covers it in flight.
+  // nose light
+  add(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshStandardMaterial({ color: 0x8ff3ff, emissive: 0x3fd8ff, emissiveIntensity: 1.4 }), 0, 3.88, 0);
+  // the door: a flat cream panel set into the front of the hull, with a dark doorway and warm cabin light inside
+  add(new RoundedBoxGeometry(1.1, 1.62, 0.4, 3, 0.08), cream, 0, 1.86, 1.42);
   const inside = new THREE.MeshStandardMaterial({ color: 0x1a1420, roughness: 0.9, emissive: 0x5a3010, emissiveIntensity: 0.6 });
-  add(new THREE.BoxGeometry(0.84, 1.3, 0.3), inside, 0, 1.82, 1.36).castShadow = false;                 // the opening, set into the hull
-  for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.1, 1.42, 0.1, 2, 0.03), orange, sx * 0.47, 1.83, 1.5); // frame sides
-  add(new RoundedBoxGeometry(1.04, 0.1, 0.1, 2, 0.03), orange, 0, 2.54, 1.5);                         // frame top
-  const cabin = new THREE.PointLight(0xffb066, 0, 4, 2); cabin.position.set(0, 1.9, 1.1); shuttle.add(cabin); shuttle.userData.cabin = cabin;
+  add(new RoundedBoxGeometry(0.82, 1.32, 0.1, 3, 0.06), inside, 0, 1.86, 1.6).castShadow = false;
+  add(new THREE.BoxGeometry(0.86, 0.05, 0.06), trim, 0, 1.17, 1.62);                                   // door sill
+  const cabin = new THREE.PointLight(0xffb066, 0, 4, 2); cabin.position.set(0, 1.9, 1.3); shuttle.add(cabin); shuttle.userData.cabin = cabin;
+  // the ramp: hinged at the sill, it folds up over the doorway in flight
+  const hinge = new THREE.Group(); hinge.position.set(0, 1.15, 1.62); shuttle.add(hinge);
+  add(new RoundedBoxGeometry(0.9, 0.08, 1.5, 2, 0.03), cream, 0, 0, 0.75, hinge);
+  for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.1, 1.46), trim, sx * 0.44, 0.05, 0.75, hinge); // ramp edges
+  for (let k = 0; k < 5; k++) add(new THREE.BoxGeometry(0.8, 0.02, 0.05), trim, 0, 0.05, 0.2 + k * 0.28, hinge); // grip strips
+  ramp = hinge;
+  // engine skirt and bell underneath
+  add(new THREE.CylinderGeometry(1.3, 1.45, 0.2, 32), trim, 0, 0.55, 0);
+  add(new THREE.CylinderGeometry(0.6, 0.85, 0.5, 24, 1, true), trim, 0, 0.3, 0).material.side = THREE.DoubleSide;
+  // four landing legs: a strut angled out from the hull to a round foot pad
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2 + Math.PI / 4;
+    const top = new THREE.Vector3(Math.sin(a) * 1.35, 0.95, Math.cos(a) * 1.35), foot = new THREE.Vector3(Math.sin(a) * 2.0, 0.12, Math.cos(a) * 2.0);
+    const len = top.distanceTo(foot), mid = top.clone().add(foot).multiplyScalar(0.5);
+    const leg = add(new THREE.CylinderGeometry(0.07, 0.09, len, 10), trim, mid.x, mid.y, mid.z);
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(foot).normalize());
+    add(new THREE.CylinderGeometry(0.28, 0.32, 0.08, 16), trim, foot.x, 0.05, foot.z);
+    add(new THREE.SphereGeometry(0.1, 10, 8), cream, top.x, top.y, top.z);                              // hip joint on the hull
+  }
   // engine flame: two glowing cones that flicker while it flies
   const flameMat = new THREE.MeshBasicMaterial({ color: 0xffc36b, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
-  for (const [r, h] of [[0.55, 1.8], [0.3, 2.6]]) { const f = add(new THREE.ConeGeometry(r, h, 14, 1, true), flameMat, 0, 0.6 - h / 2, 0); f.rotation.x = Math.PI; f.castShadow = false; flames.push(f); }
-  const light = new THREE.PointLight(0xffa64d, 0, 14, 2); light.position.y = 0.2; shuttle.add(light); shuttle.userData.light = light;
+  for (const [r, h] of [[0.55, 1.8], [0.3, 2.6]]) { const f = add(new THREE.ConeGeometry(r, h, 14, 1, true), flameMat, 0, 0.1 - h / 2, 0); f.rotation.x = Math.PI; f.castShadow = false; flames.push(f); }
+  const light = new THREE.PointLight(0xffa64d, 0, 14, 2); light.position.y = 0.0; shuttle.add(light); shuttle.userData.light = light;
 }
 shuttle.visible = false;
 island.add(shuttle);
@@ -160,12 +183,12 @@ export function updateShuttle(t, dt) {
       // the newcomer appears at the top of the ramp and walks down and out
       walker = new THREE.Group();
       colonistModel.then(model => { const m = model.clone(); walker.add(m); });
-      const start = shuttle.localToWorld(new THREE.Vector3(0, 0, 1.35)).sub(island.position);
+      const start = shuttle.localToWorld(new THREE.Vector3(0, 0, 1.6)).sub(island.position);
       arrival.rampTop = { x: start.x, z: start.z };
       walker.position.set(start.x, 0, start.z); walker.rotation.y = shuttle.rotation.y;
       walkerHolder.add(walker);
       const stand = { x: PAD.x + 4.2, z: PAD.z + 2.4 };
-      const foot = shuttle.localToWorld(new THREE.Vector3(0, 0, 3.0)).sub(island.position);
+      const foot = shuttle.localToWorld(new THREE.Vector3(0, 0, 3.25)).sub(island.position);
       arrival.rampFoot = { x: foot.x, z: foot.z };
       arrival.path = [{ x: foot.x, z: foot.z }, ...(findPath(foot.x, foot.z, stand.x, stand.z) || [stand])];
       arrival.seg = 0; arrival.phase = 'walkout';

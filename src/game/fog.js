@@ -87,7 +87,7 @@ export function fogRestore(dataUrl) {
   return new Promise(resolve => {
     const img = new Image();
     img.onload = () => {
-      mapCtx.globalCompositeOperation = 'source-over';
+      mapCtx.globalCompositeOperation = 'lighten'; // keep anything already cleared (such as the landing pad) as well as the saved map
       mapCtx.imageSmoothingEnabled = true;
       mapCtx.drawImage(img, 0, 0, mapCanvas.width, mapCanvas.height);
       mapTex.needsUpdate = true; resolve(true);
