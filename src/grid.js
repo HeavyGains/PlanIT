@@ -27,6 +27,7 @@ function buildTiles() {
     });
     // walkers keep to open tiles (a bot leaving its parking spot simply steps onto the nearest open tile first)
     const t = { i, j, x: x0 + TILE / 2, z: z0 + TILE / 2, open: !taken, walk: !taken };
+    t.n = grid.tiles.length; // its place in the list, which is also its place in the Show grid overlay
     grid.tiles.push(t); grid.byKey.set(key(i, j), t);
   }
 }
@@ -40,7 +41,13 @@ function roundedSquare(size, radius) {
   return s;
 }
 
-const OPEN = new THREE.Color(0x4fd8ff), TAKEN = new THREE.Color(0xff9a5a);
+const OPEN = new THREE.Color(0x4fd8ff), TAKEN = new THREE.Color(0xff9a5a), CONDUIT = new THREE.Color(0xb59cff);
+// Call after changing a tile (something was built on it, or a conduit was laid) so Show grid stays correct.
+export function refreshTile(t) {
+  if (!overlay) return;
+  overlay.setColorAt(t.n, t.open ? OPEN : t.conduit ? CONDUIT : TAKEN);
+  overlay.instanceColor.needsUpdate = true;
+}
 let overlay, marker, markerFill, parent;
 
 // Call once, after the whole world is built. `onHover(tile|null)` fires when the pointed-at tile changes.

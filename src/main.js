@@ -15,7 +15,9 @@ import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, canScout, SCAN_RANGE } from './world/buddy.js';
 import { hauler, work, sendHauler, updateHauler, MAX_JOBS } from './world/hauler.js';
-import { GOODS, stock, onStockChange, goodFor } from './game/inventory.js';
+import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
+import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings } from './game/buildings.js';
+import { GOODS, stock, onStockChange, goodFor, addStock } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
 import { shards, sparkles } from './world/ambient.js';
@@ -49,9 +51,10 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (choosing) sendBuddy(t); else collectFrom(t); },
+  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) sendBuddy(t); else collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
+    if (placing && lastPointer === 'mouse') showGhost(t);
     if (!t) { hint.textContent = hintText; return; }
     // tapping a found resource spot says what it is and what it gives
     const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
@@ -121,8 +124,66 @@ function collectFrom(tile) {
 }
 work.onDeliver = (good, amount) => say(`Delivered! +${amount} ${GOODS[good].label} ${GOODS[good].icon}${work.queue.length ? ` · ${work.queue.length} more to fetch` : ''}`, 5);
 
+// ---------- building ----------
+const buildBtn = document.getElementById('build'), buildMenu = document.getElementById('buildMenu');
+let placing = null;        // the building type being placed, or null
+let armed = null;          // on a touch screen: the tile tapped once, waiting for a second tap to confirm
+let lastPointer = 'mouse';
+canvas.addEventListener('pointerdown', e => { lastPointer = e.pointerType; });
+// a see-through outline of the building that follows the pointer: blue where it can go, orange where it can't
+const ghost = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.32, depthWrite: false }));
+ghost.visible = false; ghost.renderOrder = 9; island.add(ghost);
+function showGhost(tile) {
+  if (!placing || !tile) { ghost.visible = false; return null; }
+  const check = checkPlace(placing, tile), c = footprintCentre(placing, tile);
+  ghost.position.set(c.x, 0.76, c.z); ghost.visible = true;
+  ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
+  return check;
+}
+function renderBuildMenu() {
+  buildMenu.innerHTML = '';
+  for (const [type, b] of Object.entries(BUILDINGS)) {
+    const ok = canAfford(type);
+    const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
+    const costs = Object.entries(b.cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${stock[good]}/${n}</span>`).join('');
+    card.innerHTML = `<span class="pic" aria-hidden="true">${b.icon}</span><span class="txt"><b>${b.name}</b><small>${b.blurb}</small><span class="costs">${costs}</span></span>`;
+    card.onclick = () => {
+      if (!canAfford(type)) { say(`Not enough yet for the ${b.name}. Send the hauler bot to collect more.`, 5); return; }
+      placing = type; armed = null; buildMenu.hidden = true; syncBuild();
+      say(`Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
+    };
+    buildMenu.append(card);
+  }
+}
+function syncBuild() {
+  buildBtn.textContent = placing ? 'Cancel' : buildMenu.hidden ? 'Build' : 'Close';
+  buildBtn.classList.toggle('choosing', !!placing);
+}
+function stopPlacing() { placing = null; armed = null; ghost.visible = false; syncBuild(); }
+buildBtn.onclick = () => {
+  if (placing) { stopPlacing(); toast.hidden = true; return; }
+  if (choosing) setChoosing(false);
+  buildMenu.hidden = !buildMenu.hidden;
+  if (!buildMenu.hidden) renderBuildMenu();
+  syncBuild();
+};
+onStockChange(() => { if (!buildMenu.hidden) renderBuildMenu(); });
+function placeAt(tile) {
+  const check = showGhost(tile), b = BUILDINGS[placing];
+  if (!check.ok) { armed = null; say(check.why, 5); return; }
+  // with a finger there is no hover, so the first tap shows the outline and the second tap confirms
+  if (lastPointer !== 'mouse' && armed !== tile) { armed = tile; say(`Tap again to build the ${b.name} here.`, 6); return; }
+  const site = place(placing, tile);
+  if (!site) { say('That did not work. Try another place.', 4); return; }
+  sendBuilder(site);
+  say(`The builder bot is on its way to build the ${b.name}.`, 6);
+  stopPlacing();
+}
+crew.onDone = site => say(`${BUILDINGS[site.type].name} is built and connected to the base!`, 7);
+
 // Scout works in two taps: press Scout, then tap the snow where the buddy should go and scan.
 function setChoosing(on) {
+  if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); }
   choosing = on; if (!on) aim.visible = false;
   if (on) say('Tap the snow where your buddy should scout. The ring shows how far it can scan.', 12);
   syncScout();
@@ -165,6 +226,8 @@ function tick() {
   sparkles.position.set(controls.target.x, -((t * 0.3 * m) % 6), controls.target.z);
   updateBuddy(t, dt * m);
   updateHauler(t, dt * m);
+  updateBuilder(t, dt * m);
+  updateBuildings(t * m, dt * m);
   updateResources(t * m, dt);
   updateFog(t * m);
   if (follow) { // glide the view along with the buddy
@@ -194,4 +257,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock }; // handy for testing from the browser console
+window.__planit = { grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock }; // handy for testing from the browser console
