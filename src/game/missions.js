@@ -6,6 +6,7 @@ import { placed } from './buildings.js';
 import { life } from './life.js';
 import { roster } from './colonists.js';
 import { haulers } from '../world/hauler.js';
+import { jobCount, bestFitCount } from './jobs.js';
 
 const found = kind => spots.filter(s => s.found && (!kind || s.kind === kind)).length;
 const built = type => placed.filter(p => p.state === 'done' && p.type === type).length;
@@ -52,6 +53,10 @@ export const MISSIONS = [
     hint: 'Send your buddy on long scouting runs with three stops to cover more ground.' },
   { id: 'welcome', level: 2, text: 'Welcome a new colonist',            goal: 1,  count: () => (roster.length >= 4 ? 1 : 0),
     hint: 'A shuttle is landing at the pad beside the base. When the newcomer steps out, give them a name!' },
+  { id: 'job',     level: 2, text: 'Give a colonist a job',             goal: 1,  count: () => jobCount(),
+    hint: 'Tap a finished building, like the Greenhouse or an Air Maker, then tap a colonist to work there. They walk out of the airlock to start work, and the building runs faster.' },
+  { id: 'bestJob', level: 2, text: 'Give someone the perfect job',      goal: 1,  count: () => bestFitCount(),
+    hint: 'Each specialty has buildings where it helps most, marked with a ★ on the job card. Try a Botanist in the Greenhouse!' },
   { id: 'air2',    level: 2, text: 'Build a second Air Maker',          goal: 2,  count: () => built('airMaker'),
     hint: 'With more colonists, one Air Maker is not quite enough. Find another algae pool and build beside it.' },
   { id: 'water2',  level: 2, text: 'Build a second Water Station',      goal: 2,  count: () => built('waterStation'),

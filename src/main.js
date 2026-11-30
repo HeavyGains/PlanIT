@@ -16,7 +16,9 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
-import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
+import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
+import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
+import { updateWorkers, workerFigures } from './world/workers.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
@@ -56,11 +58,18 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else collectFrom(t); },
+  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t)) collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (placing && lastPointer !== 'touch') showGhost(t);
     if (!t) { hint.textContent = hintText; return; }
+    // a finished building says who works there
+    const bld = !placing && !choosing && !hauling && buildingAt(t);
+    if (bld && bld.state === 'done') {
+      const w = assignedTo(bld), name = BUILDINGS[bld.type].name;
+      hint.textContent = !hasJobs(bld.type) ? name : w ? `${name} · ${w.name} works here · tap to change` : `${name} · nobody works here · tap to give someone a job`;
+      return;
+    }
     // tapping a found resource spot says what it is and what it gives
     const spot = spots.find(s => s.found && Math.hypot(s.x - t.x, s.z - t.z) < 2.2);
     hint.textContent = spot ? `${KINDS[spot.kind].name} · ${spot.usedBy ? 'feeding your ' + BUILDINGS[spot.usedBy].name : 'gives ' + KINDS[spot.kind].gives}${goodFor(spot.kind) ? ' · tap to haul ' + GOODS[goodFor(spot.kind)].label.toLowerCase() : ''}` : `Tile ${colName(t.i)}${t.j - ORIGIN.j + 1} · ${t.open ? 'open ground' : 'taken'}`;
@@ -133,7 +142,8 @@ ghost.visible = false; ghost.renderOrder = 9; island.add(ghost);
 function showGhost(tile) {
   if (!placing || !tile) { ghost.visible = false; return null; }
   const check = checkPlace(placing, tile), c = footprintCentre(placing, tile);
-  ghost.position.set(c.x, 0.76, c.z); ghost.visible = true;
+  const n = BUILDINGS[placing].size / 2;
+  ghost.position.set(c.x, 0.76, c.z); ghost.scale.set(n, 1, n); ghost.visible = true;
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
   return check;
 }
@@ -341,8 +351,52 @@ function drawMetersHead() {
   const head = metersEl.querySelector('.head');
   head.textContent = `${roster.length} colonists · changes every 10 seconds`;
 }
-metersEl.querySelector('.head').onclick = () => say('Your colonists: ' + roster.map(c => `${c.name} (${SPECIALTIES[c.specialty].name})`).join(', ') + '.', 10);
+metersEl.querySelector('.head').onclick = () => say('Your colonists: ' + roster.map(c => `${c.name} the ${SPECIALTIES[c.specialty].name}, ${jobSite(c) ? 'working at the ' + BUILDINGS[jobSite(c).type].name : 'inside the dome'}`).join('; ') + '. Tap a building to give someone a job.', 12);
 metersEl.querySelector('.head').title = 'Tap to see who lives in your colony';
+
+// ---------- jobs: tap a finished building to choose who works there ----------
+const jobCard = document.createElement('div'); jobCard.id = 'jobCard'; jobCard.hidden = true;
+jobCard.setAttribute('role', 'dialog'); jobCard.setAttribute('aria-label', 'Choose who works here');
+document.body.append(jobCard);
+function openBuilding(tile) {
+  const site = buildingAt(tile);
+  if (!site) return false;
+  const b = BUILDINGS[site.type];
+  if (site.state !== 'done') { say(`The ${b.name} is still being built.`, 4); return true; }
+  if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
+  showJobCard(site);
+  return true;
+}
+function showJobCard(site) {
+  const b = BUILDINGS[site.type], here = assignedTo(site);
+  const best = JOBS[site.type].best.map(k => SPECIALTIES[k].name).join(' or ');
+  jobCard.innerHTML = `
+    <div class="big" aria-hidden="true">${b.icon}</div>
+    <h2>${b.name}</h2>
+    <p>Who should work here? Anyone makes it run faster, and a ${best} ★ is best.</p>
+    <div class="who">${roster.map((c, i) => {
+      const sp = SPECIALTIES[c.specialty], fit = isBestFit(site.type, c.specialty);
+      return `<button type="button" class="person${c === here ? ' here' : ''}" data-i="${i}">
+        <span class="ic" aria-hidden="true">${sp.icon}</span>
+        <span class="tx"><b>${c.name}${fit ? ' ★' : ''}</b><small>${sp.name} · ${c === here ? 'works here now' : jobLine(c)}</small>${c === here ? '' : `<span class="fit">${fitNote(site.type, c.specialty)}</span>`}</span>
+      </button>`;
+    }).join('')}</div>
+    <div class="row">${here ? '<button type="button" data-act="home">Nobody</button>' : ''}<button type="button" data-act="close">Close</button></div>`;
+  jobCard.hidden = false;
+  jobCard.querySelectorAll('.person').forEach(btn => btn.onclick = () => {
+    const c = roster[+btn.dataset.i];
+    if (c === here) { jobCard.hidden = true; return; }
+    const was = jobSite(c);
+    if (!assign(c, site)) { say(`${c.name} cannot find a way to the ${b.name}.`, 5); return; }
+    jobCard.hidden = true;
+    say(`${c.name} is off to ${JOBS[site.type].to} at the ${b.name}${was ? ` (leaving the ${BUILDINGS[was.type].name})` : ''}.${here ? ` ${here.name} heads back to the dome.` : ''} ${isBestFit(site.type, c.specialty) ? 'A perfect fit!' : ''}`, 8);
+    saveGame();
+  });
+  const home = jobCard.querySelector('[data-act="home"]');
+  if (home) home.onclick = () => { assign(here, null); jobCard.hidden = true; say(`${here.name} heads back to the dome.`, 5); saveGame(); };
+  jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
+}
+addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
 
 // ---------- save and load ----------
 document.getElementById('newGame').onclick = () => {
@@ -356,7 +410,7 @@ loadGame().then(({ loaded, unfinished }) => {
   startAutosave(10);
 });
 
-crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}`, 12);
+crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
 // Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.
@@ -532,6 +586,7 @@ function tick() {
   updateBuddy(t, dt * m);
   updateHauler(t, dt * m);
   updateShuttle(t, dt * m);
+  updateWorkers(t, dt * m);
   updateBuilder(t, dt * m);
   updateBuildings(t * m, dt * m);
   updateLife(dt * m);
@@ -566,4 +621,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console

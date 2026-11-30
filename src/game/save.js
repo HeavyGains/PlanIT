@@ -4,12 +4,13 @@
 import { stock, TEST_MODE } from './inventory.js';
 import { life } from './life.js';
 import { spots, revealNow } from './resources.js';
-import { placed, restoreBuilding } from './buildings.js';
+import { placed, restoreBuilding, reserveGround, releaseGround, BUILDINGS } from './buildings.js';
 import { fogSnapshot, fogRestore } from './fog.js';
 import { grid } from '../grid.js';
 import { progress } from './missions.js';
 import { roster, setRoster } from './colonists.js';
 import { haulers, addHauler } from '../world/hauler.js';
+import { relinkJobs } from './jobs.js';
 
 const KEY = TEST_MODE ? 'planit-test-save-v1' : 'planit-save-v1';
 const VERSION = 1;
@@ -49,11 +50,16 @@ export async function loadGame() {
   while (haulers.length < (data.haulers || 1)) if (!addHauler({ rollOut: false })) break;
   if (data.missions) Object.assign(progress, { ...data.missions, done: [...(data.missions.done || [])], hauled: { ...progress.hauled, ...(data.missions.hauled || {}) } });
   const unfinished = [];
+  reserveGround(data.buildings || []);
   for (const b of data.buildings || []) {
     const tile = grid.byKey.get(b.i + ',' + b.j);
     const site = tile && restoreBuilding(b.type, tile, b.done);
+    // if a building no longer fits where it stood (a newer, bigger version), give back what it cost
+    if (!site && BUILDINGS[b.type] && !TEST_MODE) for (const [good, n] of Object.entries(BUILDINGS[b.type].cost)) stock[good] = (stock[good] || 0) + n;
     if (site && !b.done) unfinished.push(site);
   }
+  releaseGround();
+  relinkJobs(); // workers back at their buildings
   return { loaded: true, unfinished };
 }
 
