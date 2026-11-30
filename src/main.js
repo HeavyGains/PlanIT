@@ -14,7 +14,7 @@ import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
-import { hauler, work, sendHauler, sendHaulerRoute, canHaul, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL } from './world/hauler.js';
+import { hauler, haulers, work, sendHauler, sendHaulerRoute, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings } from './game/buildings.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
@@ -137,6 +137,7 @@ function showGhost(tile) {
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
   return check;
 }
+const HAULER_COST = { ice: 10, crystal: 1 }; // a glow crystal for its little computer
 function renderBuildMenu() {
   buildMenu.innerHTML = '';
   for (const [type, b] of Object.entries(BUILDINGS)) {
@@ -154,6 +155,25 @@ function renderBuildMenu() {
       }
       placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
       say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.` : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
+    };
+    buildMenu.append(card);
+  }
+  // a new hauler bot: not placed on the map, it rolls out of the airlock to its own parking spot
+  if (haulers.length < MAX_HAULERS) {
+    const cost = HAULER_COST, ok = Object.entries(cost).every(([g, n]) => stock[g] >= n);
+    const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
+    const costs = Object.entries(cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
+    card.innerHTML = `<span class="pic" aria-hidden="true">🚜</span><span class="txt"><b>Hauler Bot</b><small>Another bot for carrying things home, so more trips can run at once. You have ${haulers.length} of ${MAX_HAULERS}.</small><span class="costs">${costs}</span></span>`;
+    card.onclick = () => {
+      if (!ok) {
+        const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
+        const parts = Object.entries(cost).filter(([g, n]) => stock[g] < n).map(([g, n]) => `${n - stock[g]} more ${GOODS[g].label.toLowerCase()} (press Haul, then tap ${where[g]})`);
+        say(`Not enough yet for a Hauler Bot. You need ${parts.join(' and ')}.`, 10); return;
+      }
+      for (const [g, n] of Object.entries(cost)) addStock(g, -n);
+      addHauler();
+      buildMenu.hidden = true; syncBuild(); syncHaul();
+      say(`A new hauler bot rolls out of the airlock! You now have ${haulers.length} hauler bots.`, 7);
     };
     buildMenu.append(card);
   }
@@ -419,9 +439,10 @@ function drawHaulMarks() {
   haulStops.forEach((s, i) => { const sp = numberSprite(i + 1); sp.position.set(s.x, 3.2, s.z); island.add(sp); haulMarks.push(sp); });
 }
 function syncHaul() {
-  haulBtn.disabled = work.state !== 'idle' && !hauling;
-  const busy = { fetch: 'Hauling…', load: 'Loading…', carry: 'Bringing it home…', unload: 'Unloading…' };
-  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Cancel') : work.state === 'idle' ? 'Haul' : busy[work.state];
+  const free = freeHaulers().length;
+  haulBtn.disabled = !free && !hauling;
+  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Cancel')
+    : !free ? 'All hauling…' : haulers.length > 1 ? `Haul (${free} free)` : 'Haul';
   haulBtn.classList.toggle('ready', hauling && haulStops.length > 0);
   haulBtn.classList.toggle('choosing', hauling && !haulStops.length);
   haulCancel.hidden = !(hauling && haulStops.length);
@@ -451,9 +472,10 @@ function addHaulStop(tile) {
 function haulGo() {
   const list = [...haulStops];
   hauling = false; haulStops.length = 0; drawHaulMarks();
-  if (!sendHaulerRoute(list)) { say('The hauler bot cannot get there. Try other spots.', 5); syncHaul(); return; }
+  const h = sendHaulerRoute(list);
+  if (!h) { say('The hauler bot cannot get there. Try other spots.', 5); syncHaul(); return; }
   if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); }
-  say(`The hauler bot is off to ${list.length === 1 ? 'the ' + KINDS[list[0].kind].name.toLowerCase() : list.length + ' spots'}. It will bring everything home in one trip.`, 6);
+  say(`${haulers.length > 1 ? 'Hauler ' + h.number : 'The hauler bot'} is off to ${list.length === 1 ? 'the ' + KINDS[list[0].kind].name.toLowerCase() : list.length + ' spots'}. It will bring everything home in one trip.`, 6);
   syncHaul();
 }
 haulBtn.onclick = () => {
@@ -466,7 +488,7 @@ function collectFrom(tile) {
   const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
   if (!spot) return;
   if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
-  if (!canHaul()) { say('The hauler bot is busy. Wait until it is home again.', 4); return; }
+  if (!canHaul()) { say(haulers.length > 1 ? 'All the hauler bots are busy. Wait until one is home again.' : 'The hauler bot is busy. Wait until it is home again.', 4); return; }
   setHauling(true, spot);
 }
 work.onChange = () => syncHaul();
@@ -544,4 +566,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
