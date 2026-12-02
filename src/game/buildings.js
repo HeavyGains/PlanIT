@@ -43,6 +43,12 @@ export const BUILDINGS = {
     blurb: 'Steam from deep underground spins a turbine to make electricity. Build it beside a steam vent.',
     fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
   },
+  habitat: {
+    name: 'Habitat Pod', icon: '🏠', cost: { ice: 12, algae: 2 }, size: 3, pipe: 0xffd36a, source: null, buildTime: 12, home: 2,
+    stages: ['laying the floor ring', 'raising the round walls', 'fitting the roof dome'],
+    blurb: 'A cosy round home for 2 colonists, so the Radio Dish can call more. Build it on any open, scouted snow.',
+    fact: 'A dome is a strong shape: it spreads the weight of snow all the way round, like an igloo. Round homes also have less wall for heat to escape through, so they stay warm.',
+  },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
     name: 'Radio Dish', icon: '📡', cost: { ice: 16, crystal: 1 }, size: 3, pipe: 0xff7fb0, source: null,
@@ -286,6 +292,38 @@ function buildModel(type) {
       w.rotation.x = Math.PI / 2; w.visible = false; tilt.add(w); waves.push(w);
     }
     g.userData.stages = stages; g.userData.gem = gem; g.userData.waves = waves; g.userData.aim = aim; g.userData.tilt = tilt;
+  } else if (type === 'habitat') {
+    // A round home: a low ring of wall with round windows, a dome roof, and a door with a step and a lamp.
+    // Built in three stages (floor, walls, roof), each rising from the top of the one before.
+    g.children[0].scale.set(1.45, 1, 1.45);
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const R = 1.25, WALL = 0.95, F = 0.24, warm = glowMat(0xffc878);
+    warm.emissiveIntensity = 0.9;
+    const s0 = stage(0.14);                                                                                // floor ring
+    put(s0, 0.14, new THREE.CylinderGeometry(R + 0.08, R + 0.14, F - 0.14 + 0.02, 32), darkMetal, 0, (F + 0.14) / 2, 0);
+    put(s0, 0.14, new THREE.TorusGeometry(R + 0.11, 0.03, 6, 40), glowMat(0xffd36a), 0, F, 0).rotation.x = Math.PI / 2;
+    put(s0, 0.14, new RoundedBoxGeometry(0.62, 0.08, 0.36, 2, 0.03), metal, R + 0.2, 0.18, 0);          // the door step
+    const s1 = stage(F);                                                                                   // walls
+    const wall = put(s1, F, new THREE.CylinderGeometry(R, R, WALL, 32, 1, true), paintedMetal, 0, F + WALL / 2, 0);
+    wall.material = paintedMetal.clone(); wall.material.side = THREE.DoubleSide;
+    for (let k = 0; k < 5; k++) { // round windows all the way round (not where the door is)
+      const a = Math.PI * 0.4 + k * Math.PI * 0.32, x = Math.cos(a) * (R + 0.01), z = Math.sin(a) * (R + 0.01);
+      const frame = put(s1, F, new THREE.TorusGeometry(0.17, 0.035, 6, 18), darkMetal, x, F + WALL * 0.58, z); frame.rotation.y = -a + Math.PI / 2;
+      const pane = put(s1, F, new THREE.CircleGeometry(0.15, 16), warm, x * 1.002, F + WALL * 0.58, z * 1.002); pane.rotation.y = -a + Math.PI / 2;
+    }
+    put(s1, F, new THREE.BoxGeometry(0.06, 0.7, 0.5), darkMetal, R + 0.02, F + 0.35, 0);                  // the door
+    put(s1, F, new THREE.BoxGeometry(0.03, 0.06, 0.06), glowMat(0x7dffb0), R + 0.06, F + 0.38, 0.17);     // door button
+    put(s1, F, new THREE.TorusGeometry(R + 0.01, 0.04, 6, 40), metal, 0, F + WALL, 0).rotation.x = Math.PI / 2; // top band
+    const s2 = stage(F + WALL);                                                                            // roof dome
+    const roof = put(s2, F + WALL, new THREE.SphereGeometry(R + 0.04, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), paintedMetal, 0, F + WALL, 0);
+    roof.scale.y = 0.62;
+    put(s2, F + WALL, new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), darkMetal, 0, F + WALL + 0.77, 0); // skylight
+    put(s2, F + WALL, new THREE.CircleGeometry(0.19, 14), warm, 0, F + WALL + 0.835, 0).rotation.x = -Math.PI / 2;
+    put(s2, F + WALL, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), metal, -0.6, F + WALL + 0.6, 0.3);   // little aerial
+    put(s2, F + WALL, new THREE.SphereGeometry(0.06, 8, 6), glowMat(0xffd36a), R + 0.12, F + 0.95, 0);      // lamp over the door
+    g.userData.stages = stages;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall

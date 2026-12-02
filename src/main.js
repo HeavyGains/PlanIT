@@ -419,14 +419,14 @@ function showJobCard(site) {
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
 // ---------- the Radio Dish: the player calls a shuttle, and a new colonist arrives ----------
-// The dome has room for ROOM colonists (Ice Brick Homes will make more room later).
-const ROOM = 6;
+// The dome has room for 6 colonists, and every finished Habitat Pod makes room for 2 more.
+const room = () => 6 + placed.filter(p => p.state === 'done' && BUILDINGS[p.type].home).reduce((n, p) => n + BUILDINGS[p.type].home, 0);
 var shuttleCalled = false; // a call has gone out, and the shuttle has not landed yet
 function showDishCard(site) {
-  const full = roster.length >= ROOM, busy = arrival.phase !== 'idle' || shuttleCalled;
+  const ROOM = room(), full = roster.length >= ROOM, busy = arrival.phase !== 'idle' || shuttleCalled;
   const note = busy ? 'A shuttle is on its way right now. Watch the landing pad!'
-    : full ? `The dome is full: ${roster.length} colonists live here already. More homes will make room for more.`
-    : `Send a message to the supply ship. A shuttle will bring someone new to live here. (${roster.length} of ${ROOM} places in the dome are taken.)`;
+    : full ? `Every bed is taken: ${roster.length} colonists live here already. Build a Habitat Pod to make room for 2 more!`
+    : `Send a message to the supply ship. A shuttle will bring someone new to live here. (${roster.length} of ${ROOM} beds are taken.)`;
   jobCard.innerHTML = `
     <div class="big" aria-hidden="true">📡</div>
     <h2>Radio Dish</h2>
