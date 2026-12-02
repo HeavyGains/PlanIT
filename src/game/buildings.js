@@ -43,6 +43,14 @@ export const BUILDINGS = {
     blurb: 'Steam from deep underground spins a turbine to make electricity. Build it beside a steam vent.',
     fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
   },
+  // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
+  radioTower: {
+    name: 'Radio Tower', icon: '📡', cost: { ice: 16, crystal: 1 }, size: 3, pipe: 0xff7fb0, source: null,
+    unlock: 'rose', limit: 1, buildTime: 20,
+    stages: ['pouring the foundation and building the radio hut', 'raising the lower mast', 'raising the upper mast and the dish', 'fitting the Rose Spar crystal at the top'],
+    blurb: 'A tall tower that calls shuttles from far away, so two more colonists come to live here. Build it on any open, scouted snow.',
+    fact: 'Radios send messages as invisible waves that travel at the speed of light. Real radios keep perfect time with a tiny crystal that wobbles millions of times every second!',
+  },
 };
 // The walk-in greenhouse's sizes, shared with the colonists who walk in and out of it.
 export const GH = { floor: 0.22, doorW: 0.95, doorH: 1.8, ramp: 0.6, slide: 0.92 };
@@ -119,6 +127,12 @@ const solarMat = (() => {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.5, emissive: 0x1a2a66, emissiveIntensity: 0.5 });
 })();
+// a straight bar from point a to point b (for lattice masts and frames)
+function strut(a, b, r, mat) {
+  const d = new THREE.Vector3().subVectors(b, a), m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 6), mat);
+  m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  m.castShadow = true; return m;
+}
 const glowMat = hex => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.2, roughness: 0.3 });
 const spinners = []; // parts that turn once a building is running: { mesh, speed, owner }
 function buildModel(type) {
@@ -221,6 +235,63 @@ function buildModel(type) {
     for (const side of [-1, 1]) for (const x of [-1.3, 1.0]) add(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 4), darkMetal, x, 1.77, side * 0.88);
     lamp.visible = false;
     g.userData.plants = plants; g.userData.lamp = lamp; g.userData.door = doorPanel;
+  } else if (type === 'radioTower') {
+    // A 6 m lattice mast with a dish and a glowing Rose Spar crystal at the top, and a little radio hut beside it.
+    // It is built in four stages; each stage is its own group, grown upward from its own base height.
+    g.children[0].scale.set(1.5, 1, 1.5);                                                              // bigger foundation pad
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); };
+    // put a part into a stage, at its height on the finished tower (a ready-made part keeps its own position)
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = geo.isObject3D ? geo : new THREE.Mesh(geo, mat); if (!geo.isObject3D) { m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; } else m.position.y -= y0; sg.add(m); return m; };
+    const MX = 0.35, MZ = -0.35, TOP = 5.4;                                                            // where the mast stands
+    const legAt = (k, y) => { const r = 0.78 - (0.78 - 0.22) * (y / TOP), a = k * Math.PI * 2 / 3 + 0.5; return new THREE.Vector3(MX + Math.cos(a) * r, y, MZ + Math.sin(a) * r); };
+    const accent = glowMat(0xff7fb0);
+    // stage 1: footings, the radio hut and the cable tray
+    stage(0); const s0 = stages[0];
+    for (let k = 0; k < 3; k++) { const p = legAt(k, 0); put(s0, 0, new RoundedBoxGeometry(0.42, 0.24, 0.42, 2, 0.04), soil, p.x, 0.2, p.z); }
+    put(s0, 0, new RoundedBoxGeometry(1.1, 0.95, 0.9, 3, 0.08), paintedMetal, -0.78, 0.6, 0.78);       // radio hut
+    put(s0, 0, new RoundedBoxGeometry(1.2, 0.08, 1.0, 2, 0.03), darkMetal, -0.78, 1.1, 0.78);          // its roof
+    put(s0, 0, new THREE.BoxGeometry(0.36, 0.62, 0.03), darkMetal, -0.78, 0.45, 1.24);                 // door
+    put(s0, 0, new THREE.BoxGeometry(0.26, 0.08, 0.03), accent, -0.42, 0.85, 1.24);                    // status light
+    put(s0, 0, new THREE.BoxGeometry(0.03, 0.2, 0.36), glowMat(0x9fe8ff), -0.22, 0.7, 0.78).material.emissiveIntensity = 0.7; // window
+    put(s0, 0, new THREE.BoxGeometry(0.9, 0.06, 0.14), metal, -0.05, 0.2, 0.2).rotation.y = -0.8;      // cable tray to the mast
+    // stage 2 and 3: the lattice mast, three legs with zig-zag bracing
+    const mast = (sg, y0, y1, n) => {
+      for (let k = 0; k < 3; k++) put(sg, y0, strut(legAt(k, y0), legAt(k, y1), 0.045, metal));
+      for (let i = 0; i < n; i++) {
+        const ya = y0 + (y1 - y0) * i / n, yb = y0 + (y1 - y0) * (i + 1) / n;
+        for (let k = 0; k < 3; k++) {
+          put(sg, y0, strut(legAt(k, ya), legAt((k + 1) % 3, yb), 0.02, darkMetal));
+          put(sg, y0, strut(legAt(k, yb), legAt((k + 1) % 3, yb), 0.022, paintedMetal));
+        }
+      }
+    };
+    stage(0.14); mast(stages[1], 0.14, 2.9, 4);
+    stage(2.9); mast(stages[2], 2.9, TOP, 4);
+    const s2 = stages[2];
+    // a little platform halfway up, and the dish (it slowly turns once the tower is running)
+    put(s2, 2.9, new THREE.CylinderGeometry(0.62, 0.62, 0.05, 6), darkMetal, MX, 2.92, MZ);
+    const dish = new THREE.Group(); dish.position.set(MX, 4.2, MZ);
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 8, 0, Math.PI * 2, 0, 0.75), paintedMetal);
+    bowl.rotation.z = Math.PI / 2; bowl.position.x = 0.55; bowl.castShadow = true; dish.add(bowl);
+    const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6), darkMetal); horn.rotation.z = Math.PI / 2; horn.position.x = 0.4; dish.add(horn);
+    const feed = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), accent); feed.position.x = 0.15; dish.add(feed);
+    put(s2, 2.9, dish);
+    spinners.push({ mesh: dish, speed: 0.4, owner: g });
+    // stage 4: the crystal cradle, the Rose Spar crystal, a whip aerial and a blinking light
+    stage(TOP); const s3 = stages[3];
+    put(s3, TOP, new THREE.CylinderGeometry(0.26, 0.3, 0.12, 12), darkMetal, MX, TOP + 0.06, MZ);
+    const gem = put(s3, TOP, new THREE.OctahedronGeometry(0.2, 0), glowMat(0xff5c9a), MX, TOP + 0.45, MZ); gem.scale.set(1, 1.9, 1);
+    put(s3, TOP, new THREE.TorusGeometry(0.28, 0.025, 6, 20), metal, MX, TOP + 0.4, MZ).rotation.x = Math.PI / 2;
+    put(s3, TOP, new THREE.CylinderGeometry(0.012, 0.02, 0.9, 5), metal, MX + 0.2, TOP + 0.5, MZ + 0.12);
+    const blink = put(s3, TOP, new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshStandardMaterial({ color: 0xff5050, emissive: 0xff2020, emissiveIntensity: 0 }), MX + 0.2, TOP + 0.97, MZ + 0.12);
+    // radio waves: rings that spread out from the crystal once it is running
+    const waves = [];
+    for (let i = 0; i < 3; i++) {
+      const w = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 6, 40), new THREE.MeshBasicMaterial({ color: 0xff9ac4, transparent: true, opacity: 0, depthWrite: false }));
+      w.rotation.x = Math.PI / 2; w.position.set(MX, TOP + 0.45, MZ); w.visible = false; g.add(w); waves.push(w);
+    }
+    g.userData.stages = stages; g.userData.gem = gem; g.userData.blink = blink; g.userData.waves = waves;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
@@ -385,6 +456,7 @@ export function place(type, tile, { restoring = false } = {}) {
   for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); } // the ramp: kept clear, and bots keep off it (colonists step on it to reach the door)
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
+  if (group.userData.stages) { group.scale.set(1, 1, 1); for (const sg of group.userData.stages) { sg.scale.y = 0.02; sg.visible = false; } }
   island.add(group);
   const plan = planModel(type, c);
   if (check.source) check.source.usedBy = type; // one machine per spot
@@ -419,6 +491,7 @@ export function restoreBuilding(type, tile, done) {
   if (done) {
     site.state = 'done'; site.progress = 1;
     site.group.visible = true; site.group.scale.set(1, 1, 1); site.plan.visible = false;
+    for (const sg of site.group.userData.stages || []) { sg.scale.y = 1; sg.visible = true; }
     for (const seg of site.conduit.segs) seg.visible = true;
     if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
   }
@@ -436,6 +509,11 @@ export function updateBuildings(t, dt) {
       const gap = p.doorOpen - p.doorShown;
       p.doorShown += Math.sign(gap) * Math.min(Math.abs(gap), dt * 1.6);
       u.door.position.z = p.doorShown * GH.slide;
+    }
+    if (u.waves) { // the radio tower: blinking light, glowing crystal, and radio waves spreading out
+      u.blink.material.emissiveIntensity = running && (t % 1.6) < 0.25 ? 3 : 0;
+      u.gem.material.emissiveIntensity = running ? 1.4 + Math.sin(t * 3) * 0.5 : 0.4;
+      u.waves.forEach((w, i) => { const f = ((t * 0.45 + i / 3) % 1); w.visible = running; w.scale.setScalar(0.4 + f * 4.5); w.material.opacity = 0.55 * (1 - f); });
     }
     if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08 * workBoost(p))); // vegetables slowly grow
   }

@@ -6,17 +6,13 @@ import { spots, KINDS } from './resources.js';
 import { placed, BUILDINGS } from './buildings.js';
 import { progress } from './missions.js';
 
-// The five kinds of crystal on Glacia: four glowing minerals, each its own colour, and the big ice spires.
+// The three special crystals on Glacia: two glowing minerals and the big ice spires.
 export const MINERALS = {
-  sky:    { hex: CRYSTAL_HEX.sky,    name: 'Sky Quartz',       icon: '🔷',
-    fact: 'Quartz is so hard it can scratch glass. Scientists rank how hard minerals are from 1 (soft talc) to 10 (diamond), and quartz is a 7.' },
-  rose:   { hex: CRYSTAL_HEX.rose,   name: 'Rose Spar',        icon: '🌸',
+  rose:   { hex: CRYSTAL_HEX.rose,   name: 'Rose Spar',        icon: '🌸', look: 'pink glowing crystal',
     fact: 'A crystal often gets its colour from a tiny pinch of another metal mixed in. Rose quartz on Earth is pink for the same reason.' },
-  violet: { hex: CRYSTAL_HEX.violet, name: 'Violet Glowstone', icon: '🔮',
-    fact: 'It soaks up light and gives it back slowly, so it keeps glowing in the dark. Scientists call that phosphorescence.' },
-  jade:   { hex: CRYSTAL_HEX.jade,   name: 'Jade Prism',       icon: '💚',
+  jade:   { hex: CRYSTAL_HEX.jade,   name: 'Jade Prism',       icon: '💚', look: 'green glowing crystal',
     fact: 'Light bends as it passes through a clear crystal and can split into all the colours of the rainbow. That bending is called refraction.' },
-  ice:    { hex: 0xbfeeff,           name: 'Spire Ice',        icon: '❄️',
+  ice:    { hex: 0xbfeeff,           name: 'Spire Ice',        icon: '❄️', look: 'big blue ice spire',
     fact: 'Ice is a crystal too! Water particles lock together in six-sided rings, which is why every snowflake has six points.' },
 };
 export const mineralOf = hex => Object.keys(MINERALS).find(k => MINERALS[k].hex === hex) || null;

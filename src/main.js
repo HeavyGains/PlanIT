@@ -157,10 +157,19 @@ function showGhost(tile) {
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
   return check;
 }
+// special buildings unlock when their crystal has been sampled (in test mode they are always open)
+const isUnlocked = b => !b.unlock || TEST_MODE || !!(progress.samples && progress.samples.count[b.unlock]);
 const HAULER_COST = { ice: 10, crystal: 1 }; // a glow crystal for its little computer
 function renderBuildMenu() {
   buildMenu.innerHTML = '';
   for (const [type, b] of Object.entries(BUILDINGS)) {
+    if (b.limit && placed.filter(p => p.type === type).length >= b.limit) continue; // only one of these, and it is already up
+    if (!isUnlocked(b)) { // a special building: shown locked, saying which crystal sample unlocks it
+      const m = MINERALS[b.unlock], card = document.createElement('button'); card.type = 'button'; card.className = 'card locked';
+      card.innerHTML = `<span class="pic" aria-hidden="true">🔒</span><span class="txt"><b>${b.name}</b><small>Special building. Bring home a sample of ${m.name} ${m.icon} to unlock its blueprint.</small></span>`;
+      card.onclick = () => say(`The ${b.name} blueprint is locked. Tap a ${m.look} and a hauler bot will fetch a sample of ${m.name}. That unlocks it!`, 9);
+      buildMenu.append(card); continue;
+    }
     const ok = canAfford(type);
     const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
     const costs = Object.entries(b.cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
@@ -351,7 +360,8 @@ arrival.onArrive = () => showNameCard();
 // a shuttle comes whenever the colony has reached a level that brings a newcomer, and they haven't arrived yet
 function checkArrivals() {
   if (arrival.phase !== 'idle') return;
-  if (roster.length - START_CREW < arrivalsDue(progress.level)) {
+  const radio = placed.some(p => p.type === 'radioTower' && p.state === 'done') ? 2 : 0; // the Radio Tower calls two more
+  if (roster.length - START_CREW < arrivalsDue(progress.level) + radio) {
     startArrival();
     say('A shuttle is coming in to land at the pad! Someone new is joining the colony.', 8);
   }
@@ -436,7 +446,11 @@ work.onSample = c => {
   say(r.first ? `New crystal! The sample is ${m.name} ${m.icon}. Open the Journal to read about it. +${r.points} ⭐`
               : `Another ${m.name} sample for the Journal. More data! +${r.points} ⭐`, 9);
   pointsTag.classList.add('bump'); setTimeout(() => pointsTag.classList.remove('bump'), 450);
-  if (r.first) { journalBtn.classList.add('new'); }
+  if (r.first) {
+    journalBtn.classList.add('new');
+    const unlocked = Object.values(BUILDINGS).find(b => b.unlock === c.mineral);
+    if (unlocked) setTimeout(() => say(`The ${m.name} sample unlocked a blueprint: the ${unlocked.name} ${unlocked.icon}! Press Build to find it.`, 10), 9000);
+  }
   drawMissions(); saveGame();
 };
 const journalBtn = document.createElement('button'); journalBtn.type = 'button'; journalBtn.className = 'good journalTag';
@@ -478,6 +492,7 @@ loadGame().then(({ loaded, unfinished }) => {
   startAutosave(10);
 });
 
+crew.onStage = (site, k) => { const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
 crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
