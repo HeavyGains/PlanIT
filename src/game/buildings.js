@@ -256,6 +256,26 @@ function buildModel(type) {
   return g;
 }
 
+// ---------- the plan: a see-through copy of the building, shown on the spot as soon as it is placed ----------
+const planMat = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide });
+const planLine = new THREE.MeshBasicMaterial({ color: 0x8ff3ff, transparent: true, opacity: 0.7, depthWrite: false });
+function planModel(type, c) {
+  const g = buildModel(type);
+  g.traverse(o => {
+    if (o.isPoints) o.visible = false;                       // no steam on a plan
+    if (!o.isMesh) return;
+    o.material = planMat; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 3;
+  });
+  // a glowing outline round the ground it will stand on
+  const n = BUILDINGS[type].size * TILE, w = 0.08;
+  for (const [x, z, sx, sz] of [[0, -n / 2, n, w], [0, n / 2, n, w], [-n / 2, 0, w, n], [n / 2, 0, w, n]]) {
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.03, sz), planLine); edge.position.set(x, 0.1, z); edge.renderOrder = 3; g.add(edge);
+  }
+  g.position.set(c.x, 0, c.z);
+  island.add(g);
+  return g;
+}
+
 // ---------- conduits ----------
 const tileIJ = (i, j) => grid.byKey.get(i + ',' + j) || null;
 const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -366,8 +386,9 @@ export function place(type, tile, { restoring = false } = {}) {
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   island.add(group);
+  const plan = planModel(type, c);
   if (check.source) check.source.usedBy = type; // one machine per spot
-  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, worker: null, doorOpen: 0, doorShown: 0, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
+  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
 }
@@ -397,7 +418,7 @@ export function restoreBuilding(type, tile, done) {
   if (!site) return null;
   if (done) {
     site.state = 'done'; site.progress = 1;
-    site.group.visible = true; site.group.scale.set(1, 1, 1);
+    site.group.visible = true; site.group.scale.set(1, 1, 1); site.plan.visible = false;
     for (const seg of site.conduit.segs) seg.visible = true;
     if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
   }
@@ -419,6 +440,9 @@ export function updateBuildings(t, dt) {
     if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08 * workBoost(p))); // vegetables slowly grow
   }
   for (const r of rings) r.material.opacity = 0.45 + 0.25 * Math.sin(t * 3);
+  // a placed building shows as a see-through blue plan until the builder bot has finished raising it
+  planMat.opacity = 0.2 + 0.08 * Math.sin(t * 3); planLine.opacity = 0.55 + 0.25 * Math.sin(t * 3);
+  for (const p of placed) p.plan.visible = p.state === 'planned' || p.state === 'building';
   for (const g of conduitGlows) g.emissiveIntensity = 0.85 + 0.35 * Math.sin(t * 3);
   for (const p of placed) if (p.state === 'done' && p.powered === false) p.conduit.glow.emissiveIntensity = 0.12; // a paused machine's line goes dark
 }
