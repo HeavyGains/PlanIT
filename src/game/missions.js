@@ -7,6 +7,7 @@ import { life } from './life.js';
 import { roster } from './colonists.js';
 import { haulers } from '../world/hauler.js';
 import { jobCount, bestFitCount } from './jobs.js';
+import { sampleCount, mineralsFound } from './journal.js';
 
 const found = kind => spots.filter(s => s.found && (!kind || s.kind === kind)).length;
 const built = type => placed.filter(p => p.state === 'done' && p.type === type).length;
@@ -57,6 +58,12 @@ export const MISSIONS = [
     hint: 'Tap a finished building, like the Greenhouse or an Air Maker, then tap a colonist to work there. They walk out of the airlock to start work, and the building runs faster.' },
   { id: 'bestJob', level: 2, text: 'Give someone the perfect job',      goal: 1,  count: () => bestFitCount(),
     hint: 'Each specialty has buildings where it helps most, marked with a ★ on the job card. Try a Botanist in the Greenhouse!' },
+  { id: 'sample',  level: 2, text: 'Bring home a crystal sample',       goal: 1,  count: () => sampleCount(),
+    hint: 'Tap one of the glowing crystals on the snow, or a big ice spire. A hauler bot drives out, chips off a small sample and brings it home for the Science Journal.' },
+  { id: 'journal', level: 2, text: 'Read your Science Journal',         goal: 1,  count: () => (progress.journalOpened ? 1 : 0),
+    hint: 'Press the 📔 Journal button at the top of the screen. Every sample, discovery and building adds a fact card.' },
+  { id: 'minerals', level: 2, text: 'Sample all 5 kinds of crystal',    goal: 5,  count: () => mineralsFound(),
+    hint: 'Glacia has five kinds of crystal: sky blue, pink, purple and green glowing crystals, and the big ice spires. Send a hauler bot to sample each one.' },
   { id: 'air2',    level: 2, text: 'Build a second Air Maker',          goal: 2,  count: () => built('airMaker'),
     hint: 'With more colonists, one Air Maker is not quite enough. Find another algae pool and build beside it.' },
   { id: 'water2',  level: 2, text: 'Build a second Water Station',      goal: 2,  count: () => built('waterStation'),

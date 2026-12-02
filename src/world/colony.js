@@ -5,7 +5,7 @@ import { rand, rr } from '../core.js';
 import { island, paintSnow } from './island.js';
 import { snowP, metal, darkMetal, paintedMetal, amberGlow, deck, composite, cargo, cargoPale } from './materials.js';
 import { BASE, CAVE } from './layout.js';
-import { crystals } from './scenery.js';
+import { crystals, CRYSTAL_HEX } from './scenery.js';
 import { block } from '../grid.js';
 
 export const base = new THREE.Group();
@@ -178,7 +178,7 @@ lamp(-9.2, 4.2); lamp(8.2, 0.2);
   block(g.position.x, g.position.z, 3.8);
   { const back = new THREE.Vector3(0, 0, -1.9).applyMatrix4(g.matrix); block(back.x, back.z, 3.3); }
   island.add(g);
-  crystals(g.position.x - 0.8, g.position.z + 4.6, 0xff6ad5, 0.9, false);
+  crystals(g.position.x - 0.8, g.position.z + 4.6, CRYSTAL_HEX.rose, 0.9, false);
 }
 
 // ---------- airlock ----------

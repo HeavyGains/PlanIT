@@ -26,7 +26,7 @@ function snapshot() {
     fog: fogSnapshot(),
     colonists: roster.map(c => ({ ...c })),
     haulers: haulers.length,
-    missions: { done: progress.done, points: progress.points, level: progress.level, hauled: progress.hauled },
+    missions: { done: progress.done, points: progress.points, level: progress.level, hauled: progress.hauled, samples: progress.samples, journalOpened: !!progress.journalOpened },
   };
 }
 

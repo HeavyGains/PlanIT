@@ -249,3 +249,37 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #jobCard .row { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
 #jobCard .row button { font: 600 1rem var(--font-display); min-height: 46px; padding: 0 18px; border-radius: 14px; cursor: pointer; color: var(--ink); background: var(--glass); border: 1px solid var(--edge); }
 #jobCard .row button:hover { border-color: var(--amber); }
+/* Science Journal */
+.journalTag { cursor: pointer; font: 600 0.9rem var(--font-display); color: var(--ink); gap: 6px; }
+.journalTag.new { border-color: #ffd36a; box-shadow: 0 0 0 2px rgba(255, 211, 106, 0.45), 0 0 18px rgba(255, 211, 106, 0.5); animation: journalPulse 1.4s ease-in-out infinite; }
+@keyframes journalPulse { 50% { box-shadow: 0 0 0 4px rgba(255, 211, 106, 0.25), 0 0 26px rgba(255, 211, 106, 0.7); } }
+@media (prefers-reduced-motion: reduce) { .journalTag.new { animation: none; } }
+#journal[hidden] { display: none; }
+#journal {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; box-sizing: border-box;
+  width: min(720px, calc(100% - 32px)); max-height: calc(100% - 40px); max-height: calc(100dvh - 40px); overflow-y: auto;
+  padding: 16px 18px 18px; color: var(--ink); font-family: var(--font-body);
+  background: rgba(10, 30, 45, 0.95); border: 1px solid var(--edge); border-radius: 20px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+#journal .top { display: flex; align-items: center; gap: 12px; }
+#journal h2 { margin: 0; font: 600 1.3rem var(--font-display); flex: 1; }
+#journal .count { color: var(--ink-dim); font-size: 0.9rem; }
+#journal .x { width: 44px; height: 44px; border-radius: 12px; font-size: 1.1rem; cursor: pointer; color: var(--ink); background: var(--glass); border: 1px solid var(--edge); }
+#journal .tabs { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
+#journal .tabs button { min-height: 42px; padding: 0 14px; border-radius: 999px; cursor: pointer; font: 600 0.95rem var(--font-display); color: var(--ink); background: var(--glass); border: 1px solid var(--edge); }
+#journal .tabs button small { color: var(--ink-dim); font-family: var(--font-body); }
+#journal .tabs button[aria-selected="true"] { border-color: #8ff3ff; background: rgba(79, 216, 255, 0.18); }
+#journal .note { margin: 6px 0 12px; color: var(--ink-dim); font-size: 0.9rem; }
+#journal .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+#journal .fact {
+  --glow: #8ff3ff; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05);
+  border: 1px solid color-mix(in srgb, var(--glow) 55%, transparent); box-shadow: inset 0 0 22px color-mix(in srgb, var(--glow) 14%, transparent);
+}
+#journal .fact .ic { font-size: 1.6rem; line-height: 1; margin-bottom: 6px; }
+#journal .fact b { display: block; font: 600 1.02rem var(--font-display); }
+#journal .fact small { color: var(--ink-dim); font-size: 0.78rem; }
+#journal .fact p { margin: 6px 0 0; font-size: 0.88rem; line-height: 1.4; }
+#journal .fact.locked { border-style: dashed; border-color: var(--edge); box-shadow: none; opacity: 0.7; }
+#journal .fact.locked .ic { font: 600 1.4rem var(--font-display); color: var(--ink-dim); }
+#journal .fact.locked p { color: var(--ink-dim); }
