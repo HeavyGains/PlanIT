@@ -222,3 +222,30 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   display: flex; flex-direction: column; gap: 6px; padding: 10px; background: rgba(10, 30, 45, 0.92); border: 1px solid var(--edge); border-radius: 14px; color: var(--ink); font: 600 0.85rem var(--font-body); }
 #testMenu button { font: 600 0.9rem var(--font-body); color: var(--ink); background: var(--glass); border: 1px solid var(--edge); border-radius: 10px; padding: 8px 14px; cursor: pointer; text-align: left; }
 #testMenu button:hover { border-color: var(--amber); }
+/* job card: who works at a building */
+#jobCard[hidden] { display: none; }
+#jobCard {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20;
+  width: min(400px, calc(100% - 32px)); max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box;
+  padding: 18px 18px 16px; text-align: center; color: var(--ink);
+  background: rgba(10, 30, 45, 0.94); border: 1px solid var(--edge); border-radius: 20px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  font-family: var(--font-body);
+}
+#jobCard .big { font-size: 2.2rem; line-height: 1; }
+#jobCard h2 { margin: 6px 0 2px; font: 600 1.25rem var(--font-display); }
+#jobCard p { margin: 0 0 12px; color: var(--ink-dim); font-size: 0.92rem; }
+#jobCard .who { display: flex; flex-direction: column; gap: 8px; }
+#jobCard .person {
+  display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; min-height: 54px; padding: 8px 12px;
+  font: 500 0.95rem var(--font-body); color: var(--ink); background: var(--glass); border: 1px solid var(--edge); border-radius: 14px; cursor: pointer;
+}
+#jobCard .person:hover { border-color: var(--amber); }
+#jobCard .person.here { border-color: #7dffb0; background: rgba(60, 160, 110, 0.22); }
+#jobCard .person .ic { font-size: 1.5rem; width: 30px; text-align: center; }
+#jobCard .person .tx { flex: 1; display: flex; flex-direction: column; }
+#jobCard .person small { color: var(--ink-dim); font-size: 0.8rem; }
+#jobCard .person .fit { color: #ffd36a; font-size: 0.8rem; font-weight: 600; }
+#jobCard .row { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+#jobCard .row button { font: 600 1rem var(--font-display); min-height: 46px; padding: 0 18px; border-radius: 14px; cursor: pointer; color: var(--ink); background: var(--glass); border: 1px solid var(--edge); }
+#jobCard .row button:hover { border-color: var(--amber); }

@@ -34,9 +34,9 @@ export const BUILDINGS = {
     fact: 'Solar panels turn sunlight straight into electricity. Glacia is far from its sun, so each panel only makes a little, but it never runs out!',
   },
   greenhouse: {
-    name: 'Greenhouse', icon: '🌱', cost: { ice: 8, algae: 3 }, size: 3, pipe: 0x8dffb0, source: null,
-    blurb: 'Grows vegetables under pink lamps, so the colony has food. Build it on any open, scouted snow.',
-    fact: 'Plants need light, water and carbon dioxide to grow. The glass keeps them warm, even on an ice moon!',
+    name: 'Greenhouse', icon: '🌱', cost: { ice: 8, algae: 3 }, size: 4, pipe: 0x8dffb0, source: null, porch: true,
+    blurb: 'A walk-in glasshouse. Its plants grow vegetables and add a little air. Build it on any open, scouted snow.',
+    fact: 'Plants need light, water and carbon dioxide to grow, and they breathe out oxygen as they do. The glass keeps them warm, even on an ice moon!',
   },
   geothermal: {
     name: 'Geothermal Plant', icon: '♨️', cost: { ice: 12, crystal: 1 }, size: 2, pipe: 0xffb46a, source: 'vent',
@@ -44,6 +44,27 @@ export const BUILDINGS = {
     fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
   },
 };
+// The walk-in greenhouse's sizes, shared with the colonists who walk in and out of it.
+export const GH = { floor: 0.22, doorW: 0.95, doorH: 1.8, ramp: 0.6, slide: 0.92 };
+
+// Jobs: one colonist can work at each of these. Anyone helps a little; the right specialty helps most.
+export const JOBS = {
+  greenhouse:   { best: ['botanist'],              does: 'tends the plants',      to: 'tend the plants' },
+  airMaker:     { best: ['botanist'],              does: 'looks after the algae', to: 'look after the algae' },
+  waterStation: { best: ['geologist', 'engineer'], does: 'runs the ice melter',  to: 'run the ice melter' },
+  geothermal:   { best: ['engineer', 'geologist'], does: 'runs the turbine',     to: 'run the turbine' },
+};
+export const BOOST = { any: 1.25, best: 1.5 };
+export const isBestFit = (type, specialty) => !!JOBS[type] && JOBS[type].best.includes(specialty);
+// How much faster a building works with its worker: 1 with nobody, 1.25 with anyone, 1.5 with the right specialty.
+export const workBoost = p => !p.worker ? 1 : isBestFit(p.type, p.worker.specialty) ? BOOST.best : BOOST.any;
+export const siteKey = p => p.tile.i + ',' + p.tile.j;
+// The building standing on this tile, if any.
+export function buildingAt(tile) {
+  if (!tile) return null;
+  return placed.find(p => { const n = BUILDINGS[p.type].size; return tile.i >= p.tile.i && tile.i < p.tile.i + n && tile.j >= p.tile.j && tile.j < p.tile.j + n; }) || null;
+}
+
 // The found spot a building here would use: the nearest one of the right kind, within NEAR metres, not already in use.
 export function sourceFor(type, x, z) {
   const kind = BUILDINGS[type].source;
@@ -126,30 +147,80 @@ function buildModel(type) {
     panel.rotation.x = 0.55;
     add(new THREE.BoxGeometry(0.2, 0.08, 0.03), glowMat(0x7dffb0), 0, 0.42, 0.11);                   // little "on" light on the post
   } else if (type === 'greenhouse') {
-    // a glass tunnel over a raised bed; the plants grow once it is running
-    g.children[0].scale.set(1.5, 1, 1.0);                                                              // longer foundation pad
-    add(new THREE.BoxGeometry(2.8, 0.4, 1.5), metal, 0, 0.34, 0);
-    add(new THREE.BoxGeometry(2.6, 0.06, 1.3), soil, 0, 0.55, 0).castShadow = false;
-    const glass = new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.3, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false });
-    // (depthWrite off: otherwise the near half of the glass hides the far half, and only one side shows at a time)
-    const roof = add(new THREE.CylinderGeometry(0.75, 0.75, 2.8, 16, 1, true, 0, Math.PI), glass, 0, 0.54, 0); // the top half: an arch from one long side to the other
-    roof.rotation.z = Math.PI / 2; roof.renderOrder = 2; roof.castShadow = false;
-    for (const x of [-1.4, 1.4]) { const end = add(new THREE.CircleGeometry(0.75, 16, 0, Math.PI), glass, x, 0.54, 0); end.rotation.y = Math.PI / 2; end.renderOrder = 2; end.castShadow = false; }
-    for (const x of [-1.4, -0.47, 0.47, 1.4]) {                                                       // hoops, each bolted to the bed on both sides
-      add(new THREE.TorusGeometry(0.76, 0.03, 6, 18, Math.PI), darkMetal, x, 0.54, 0).rotation.y = Math.PI / 2;
-      for (const z of [-0.76, 0.76]) add(new THREE.BoxGeometry(0.12, 0.22, 0.1), darkMetal, x, 0.47, z);
+    // A walk-in glasshouse, 3.6 m long and 2 m tall in the middle, so a colonist (1.3 m) can work inside.
+    // Two raised beds with a walkway between them, pink grow lamps, and a sliding glass door at the +x end.
+    // A short ramp leads up to the door from the "porch" tiles in front, which are kept clear for walking.
+    const L = 3.6, W = 2.8, FLOOR = GH.floor, KNEE = 0.5, EAVE = 1.15, RISE = 0.85;
+    g.children[0].scale.set(2.05, 1, 2.05);                                                            // bigger foundation pad
+    add(new THREE.BoxGeometry(L + 0.1, FLOOR, W + 0.1), metal, 0, FLOOR / 2, 0);                       // floor deck
+    add(new THREE.BoxGeometry(L - 0.2, 0.02, 0.9), darkMetal, 0, FLOOR + 0.01, 0).castShadow = false; // walkway mat
+    // low metal walls all round (with a gap for the door), glass above them
+    for (const z of [-W / 2, W / 2]) add(new THREE.BoxGeometry(L, KNEE - FLOOR, 0.1), paintedMetal, 0, (KNEE + FLOOR) / 2, z);
+    add(new THREE.BoxGeometry(0.1, KNEE - FLOOR, W), paintedMetal, -L / 2, (KNEE + FLOOR) / 2, 0);
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.1, KNEE - FLOOR, W / 2 - GH.doorW / 2), paintedMetal, L / 2, (KNEE + FLOOR) / 2, s * (W / 4 + GH.doorW / 4));
+    const glass = new THREE.MeshStandardMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+    // (depthWrite off: otherwise the near pane hides the far one, and only one side shows at a time)
+    const pane = (geo, x, y, z, ry = 0) => { const m = add(geo, glass, x, y, z); m.rotation.y = ry; m.renderOrder = 2; m.castShadow = false; m.receiveShadow = false; return m; };
+    for (const z of [-W / 2, W / 2]) pane(new THREE.PlaneGeometry(L, EAVE - KNEE), 0, (EAVE + KNEE) / 2, z);
+    const roof = add(new THREE.CylinderGeometry(W / 2, W / 2, L, 28, 1, true, 0, Math.PI), glass, 0, EAVE, 0); // a flattened half-tube
+    roof.rotation.z = Math.PI / 2; roof.scale.x = RISE / (W / 2); roof.renderOrder = 2; roof.castShadow = false;
+    // end walls: an arch shape; the front one has the doorway cut out of it
+    const endShape = door => {
+      const s = new THREE.Shape(), h = EAVE - KNEE, top = GH.doorH - KNEE, dw = GH.doorW / 2;
+      s.moveTo(-W / 2, 0);
+      if (door) s.lineTo(-dw, 0), s.lineTo(-dw, top), s.lineTo(dw, top), s.lineTo(dw, 0);
+      s.lineTo(W / 2, 0); s.lineTo(W / 2, h);
+      s.absellipse(0, h, W / 2, RISE, 0, Math.PI, false);
+      s.lineTo(-W / 2, 0);
+      return new THREE.ShapeGeometry(s, 20);
+    };
+    pane(endShape(false), -L / 2, KNEE, 0, Math.PI / 2);
+    pane(endShape(true), L / 2, KNEE, 0, Math.PI / 2);
+    // the frame: arched ribs with posts, eave rails and a ridge beam
+    for (const x of [-L / 2, -L / 6, L / 6, L / 2]) {
+      const rib = add(new THREE.TorusGeometry(W / 2, 0.035, 6, 24, Math.PI), darkMetal, x, EAVE, 0);
+      rib.rotation.y = Math.PI / 2; rib.scale.y = RISE / (W / 2);
+      for (const z of [-W / 2, W / 2]) add(new THREE.BoxGeometry(0.08, EAVE - KNEE, 0.08), darkMetal, x, (EAVE + KNEE) / 2, z);
     }
-    for (const z of [-0.75, 0.75]) add(new THREE.BoxGeometry(2.86, 0.07, 0.08), darkMetal, 0, 0.56, z);
-    for (const x of [-1.4, 1.4]) add(new THREE.BoxGeometry(0.08, 0.07, 1.58), darkMetal, x, 0.56, 0);
-    add(new THREE.CylinderGeometry(0.025, 0.025, 2.8, 6), darkMetal, 0, 1.3, 0).rotation.z = Math.PI / 2;
-    const leaf = new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.5, flatShading: true });
+    for (const z of [-W / 2, W / 2]) add(new THREE.BoxGeometry(L + 0.08, 0.06, 0.09), darkMetal, 0, EAVE, z);
+    add(new THREE.CylinderGeometry(0.03, 0.03, L, 6), darkMetal, 0, EAVE + RISE, 0).rotation.z = Math.PI / 2;
+    // the doorway: a metal frame, and a glass door that slides sideways along the outside of the end wall
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.1, GH.doorH - FLOOR, 0.08), darkMetal, L / 2 + 0.02, (GH.doorH + FLOOR) / 2, s * (GH.doorW / 2 + 0.04));
+    add(new THREE.BoxGeometry(0.1, 0.08, GH.doorW + 0.16), darkMetal, L / 2 + 0.02, GH.doorH + 0.04, 0);
+    const doorPanel = new THREE.Group(); doorPanel.position.set(L / 2 + 0.1, 0, 0); g.add(doorPanel);
+    const dp = new THREE.Mesh(new THREE.PlaneGeometry(GH.doorW, GH.doorH - FLOOR - 0.04), glass); dp.rotation.y = Math.PI / 2; dp.position.y = (GH.doorH + FLOOR) / 2; dp.renderOrder = 2; doorPanel.add(dp);
+    for (const y of [FLOOR + 0.04, GH.doorH - 0.04]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, GH.doorW), darkMetal); r.position.y = y; doorPanel.add(r); }
+    for (const z of [-GH.doorW / 2, GH.doorW / 2]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.04, GH.doorH - FLOOR, 0.05), darkMetal); r.position.set(0, (GH.doorH + FLOOR) / 2, z); doorPanel.add(r); }
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.04), metal); handle.position.set(0.03, 1.0, -GH.doorW / 2 + 0.1); doorPanel.add(handle);
+    // a step at the doorway and a ramp down to the snow
+    add(new THREE.BoxGeometry(0.14, FLOOR, GH.doorW + 0.2), metal, L / 2 + 0.07, FLOOR / 2, 0);
+    const tilt = Math.atan2(FLOOR, GH.ramp), ramp = add(new THREE.BoxGeometry(Math.hypot(GH.ramp, FLOOR), 0.05, GH.doorW + 0.2), darkMetal, L / 2 + 0.14 + GH.ramp / 2, FLOOR / 2, 0);
+    ramp.rotation.z = -tilt; ramp.receiveShadow = true;
+    // two raised beds of dark soil, one each side of the walkway
+    const leafA = new THREE.MeshStandardMaterial({ color: 0x6fe06a, emissive: 0x2e8a24, emissiveIntensity: 0.45, flatShading: true });
+    const leafB = new THREE.MeshStandardMaterial({ color: 0x9be86a, emissive: 0x3d7a1c, emissiveIntensity: 0.4, flatShading: true });
+    const leafC = new THREE.MeshStandardMaterial({ color: 0x4fc27a, emissive: 0x1d6a3a, emissiveIntensity: 0.45, flatShading: true });
+    const tall = new THREE.ConeGeometry(0.13, 0.42, 6); tall.translate(0, 0.21, 0);          // grown from the base, so they rise out of the soil
+    const bush = new THREE.IcosahedronGeometry(0.14, 0); bush.scale(1, 0.7, 1); bush.translate(0, 0.08, 0);
     const plants = [];
-    for (let i = 0; i < 6; i++) for (const z of [-0.32, 0.32]) {
-      const p = add(new THREE.ConeGeometry(0.17, 0.5, 5), leaf, -1.1 + i * 0.44 + (z > 0 ? 0.12 : 0), 0.82, z); p.scale.setScalar(0.15); plants.push(p);
+    for (const side of [-1, 1]) {
+      const bz = side * 0.88;
+      add(new THREE.BoxGeometry(3.0, 0.38, 0.74), paintedMetal, -0.15, FLOOR + 0.19, bz);
+      add(new THREE.BoxGeometry(2.9, 0.04, 0.64), soil, -0.15, FLOOR + 0.39, bz).castShadow = false;
+      for (let i = 0; i < 7; i++) for (const dz of [-0.16, 0.16]) {
+        const kind = (i + (dz > 0 ? 1 : 0) + (side > 0 ? 1 : 0)) % 3;
+        const p = add(kind === 1 ? bush : tall, [leafA, leafB, leafC][kind], -1.5 + i * 0.45 + (dz > 0 ? 0.1 : 0), FLOOR + 0.41, bz + dz);
+        p.rotation.y = i * 1.7 + dz * 9; p.scale.setScalar(0.15); plants.push(p);
+      }
     }
-    const lamp = add(new THREE.BoxGeometry(2.4, 0.04, 0.1), glowMat(0xff9ad8), 0, 1.22, 0);           // pink grow lamp along the ridge
+    // pink grow lamps hanging over each bed
+    const lamp = new THREE.Group(); g.add(lamp);
+    for (const side of [-1, 1]) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.04, 0.08), glowMat(0xff9ad8)); l.position.set(-0.15, 1.7, side * 0.88); lamp.add(l);
+    }
+    for (const side of [-1, 1]) for (const x of [-1.3, 1.0]) add(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 4), darkMetal, x, 1.77, side * 0.88);
     lamp.visible = false;
-    g.userData.plants = plants; g.userData.lamp = lamp;
+    g.userData.plants = plants; g.userData.lamp = lamp; g.userData.door = doorPanel;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
@@ -185,6 +256,26 @@ function buildModel(type) {
   return g;
 }
 
+// ---------- the plan: a see-through copy of the building, shown on the spot as soon as it is placed ----------
+const planMat = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide });
+const planLine = new THREE.MeshBasicMaterial({ color: 0x8ff3ff, transparent: true, opacity: 0.7, depthWrite: false });
+function planModel(type, c) {
+  const g = buildModel(type);
+  g.traverse(o => {
+    if (o.isPoints) o.visible = false;                       // no steam on a plan
+    if (!o.isMesh) return;
+    o.material = planMat; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 3;
+  });
+  // a glowing outline round the ground it will stand on
+  const n = BUILDINGS[type].size * TILE, w = 0.08;
+  for (const [x, z, sx, sz] of [[0, -n / 2, n, w], [0, n / 2, n, w], [-n / 2, 0, w, n], [n / 2, 0, w, n]]) {
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.03, sz), planLine); edge.position.set(x, 0.1, z); edge.renderOrder = 3; g.add(edge);
+  }
+  g.position.set(c.x, 0, c.z);
+  island.add(g);
+  return g;
+}
+
 // ---------- conduits ----------
 const tileIJ = (i, j) => grid.byKey.get(i + ',' + j) || null;
 const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -192,7 +283,7 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Conduits may share tiles, and prefer to (so pipes join into trunks instead of criss-crossing).
 function routeConduit(footprint) {
   const inFoot = new Set(footprint.map(t => t.i + ',' + t.j));
-  const usable = t => !!t && (t.walk || t.conduit) && !inFoot.has(t.i + ',' + t.j);
+  const usable = t => !!t && (t.walk || t.conduit) && !t.reserved && !inFoot.has(t.i + ',' + t.j);
   const goals = new Map(); // tile beside a hub -> that hub
   for (const hub of HUBS) {
     // any free tile right up against the hub (the hub itself covers a couple of tiles, so look in a small square round it)
@@ -255,6 +346,12 @@ function footprintAt(type, tile) {
   for (let dj = 0; dj < n; dj++) for (let di = 0; di < n; di++) tiles.push(tileIJ(tile.i + di, tile.j + dj));
   return tiles;
 }
+// The tiles kept clear in front of a building's door (the greenhouse has one), so colonists can walk up to it.
+export function porchAt(type, tile) {
+  if (!BUILDINGS[type].porch) return [];
+  const n = BUILDINGS[type].size, mid = Math.floor(n / 2);
+  return [tileIJ(tile.i + n, tile.j + mid - 1), tileIJ(tile.i + n, tile.j + mid)];
+}
 export function footprintCentre(type, tile) { const n = BUILDINGS[type].size * TILE; return { x: tile.i * TILE + n / 2, z: tile.j * TILE + n / 2 }; }
 
 // Can this building go here? Returns { ok, why, footprint, run }.
@@ -262,6 +359,8 @@ export function checkPlace(type, tile) {
   if (!tile) return { ok: false, why: 'Point at the snow.' };
   const footprint = footprintAt(type, tile);
   if (footprint.some(t => !t || !t.open)) return { ok: false, why: 'That ground is taken. Pick open snow.' };
+  const porch = porchAt(type, tile);
+  if (porch.some(t => !t || !t.open)) return { ok: false, why: 'The greenhouse door needs open snow in front of it. Try a spot nearby.' };
   const c = footprintCentre(type, tile);
   if (!isExplored(c.x, c.z)) return { ok: false, why: 'Scout that ground first. You can only build where the fog has cleared.' };
   const b = BUILDINGS[type], source = sourceFor(type, c.x, c.z);
@@ -272,7 +371,7 @@ export function checkPlace(type, tile) {
   }
   const run = routeConduit(footprint);
   if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.' };
-  return { ok: true, footprint, run, source };
+  return { ok: true, footprint, porch, run, source };
 }
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
@@ -283,22 +382,43 @@ export function place(type, tile, { restoring = false } = {}) {
   const c = footprintCentre(type, tile);
   for (const t of check.footprint) { t.open = false; t.walk = false; refreshTile(t); }
   for (const t of check.run) { t.open = false; t.conduit = true; refreshTile(t); }  // still fine to drive over
+  for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); } // the ramp: kept clear, and bots keep off it (colonists step on it to reach the door)
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   island.add(group);
+  const plan = planModel(type, c);
   if (check.source) check.source.usedBy = type; // one machine per spot
-  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
+  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
 }
 
+// While a saved colony loads, every saved building's ground is reserved first, so an earlier building's conduit
+// can never be routed across a later building's spot (routes can change when the rules change between versions).
+const reservedTiles = [];
+export function reserveGround(list) {
+  for (const b of list) {
+    if (!BUILDINGS[b.type]) continue;
+    const tile = tileIJ(b.i, b.j);
+    if (!tile) continue;
+    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile)]) if (t) { t.reserved = true; reservedTiles.push(t); }
+  }
+}
+export function releaseGround() { while (reservedTiles.length) reservedTiles.pop().reserved = false; }
+
 // Put a saved building back (already paid for). If it was finished, it appears finished, conduit and all.
 export function restoreBuilding(type, tile, done) {
-  const site = place(type, tile, { restoring: true });
+  let site = place(type, tile, { restoring: true });
+  // older saves had a smaller greenhouse: if the new, bigger one does not fit where it stood, try a step to each side
+  for (const [di, dj] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2], [-2, -1], [-1, -2], [-2, -2]]) {
+    if (site || type !== 'greenhouse') break;
+    const t = tileIJ(tile.i + di, tile.j + dj);
+    if (t) site = place(type, t, { restoring: true });
+  }
   if (!site) return null;
   if (done) {
     site.state = 'done'; site.progress = 1;
-    site.group.visible = true; site.group.scale.set(1, 1, 1);
+    site.group.visible = true; site.group.scale.set(1, 1, 1); site.plan.visible = false;
     for (const seg of site.conduit.segs) seg.visible = true;
     if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
   }
@@ -312,9 +432,17 @@ export function updateBuildings(t, dt) {
     const u = p.group.userData, running = working(p);
     if (u.steam) u.steam.visible = running;
     if (u.lamp) u.lamp.visible = running;
-    if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08)); // vegetables slowly grow
+    if (u.door) { // the sliding door eases toward open or shut
+      const gap = p.doorOpen - p.doorShown;
+      p.doorShown += Math.sign(gap) * Math.min(Math.abs(gap), dt * 1.6);
+      u.door.position.z = p.doorShown * GH.slide;
+    }
+    if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08 * workBoost(p))); // vegetables slowly grow
   }
   for (const r of rings) r.material.opacity = 0.45 + 0.25 * Math.sin(t * 3);
+  // a placed building shows as a see-through blue plan until the builder bot has finished raising it
+  planMat.opacity = 0.2 + 0.08 * Math.sin(t * 3); planLine.opacity = 0.55 + 0.25 * Math.sin(t * 3);
+  for (const p of placed) p.plan.visible = p.state === 'planned' || p.state === 'building';
   for (const g of conduitGlows) g.emissiveIntensity = 0.85 + 0.35 * Math.sin(t * 3);
   for (const p of placed) if (p.state === 'done' && p.powered === false) p.conduit.glow.emissiveIntensity = 0.12; // a paused machine's line goes dark
 }
