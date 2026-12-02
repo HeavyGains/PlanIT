@@ -30,6 +30,7 @@ const anywhere = () => [sr(-BOUNDS.x, BOUNDS.x), sr(-BOUNDS.z, BOUNDS.z)];
 
 // ---------- ice spires: deep blue at the foot, pale and frosty at the tip ----------
 // They grow in clusters, mostly toward the back and sides of the island, like small mountain ranges.
+export const spireSpots = []; // every ice spire: { x, z, r, h } (samples can be taken from them)
 {
   const batch = new Batch();
   const spire = (x, z, h, r) => {
@@ -41,6 +42,7 @@ const anywhere = () => [sr(-BOUNDS.x, BOUNDS.x), sr(-BOUNDS.z, BOUNDS.z)];
     });
     batch.add(geo, new THREE.Vector3(x, h / 2 - 0.2, z), new THREE.Euler(0, srand() * 6, sr(-0.08, 0.08)));
     block(x, z, r * 0.85);
+    spireSpots.push({ x, z, r, h });
   };
   for (let c = 0; c < 16; c++) {
     const big = sr(5, 11);
@@ -98,14 +100,16 @@ export function crystals(x, z, hex, scale = 1, light = true) {
   grp.castShadow = true;
   grp.position.set(x, 0, z);
   if (light) { const L = new THREE.PointLight(hex, 6 * scale, 7 * scale, 2); L.position.y = 1.2 * scale; grp.add(L); }
-  grp.userData.base = srand() * 6;
+  grp.userData.base = srand() * 6; grp.userData.size = scale;
   crystalGroups.push(grp);
   island.add(grp);
   block(x, z, 0.75 * scale);
 }
-const COLORS = [0xd86bff, 0x6be6ff, 0xff6ad5, 0xc48bff];
+// four kinds of crystal, each its own clear colour (see MINERALS in game/journal.js)
+export const CRYSTAL_HEX = { violet: 0x9b5cff, sky: 0x5fd8ff, rose: 0xff5c9a, jade: 0x45f5b0 };
+const COLORS = [CRYSTAL_HEX.violet, CRYSTAL_HEX.sky, CRYSTAL_HEX.rose, CRYSTAL_HEX.jade];
 // A few lit clusters close to the colony (real lights are costly, so only these four cast light)...
-for (const [dx, dz, hex, s] of [[-14, 9, 0xd86bff, 1.3], [-8, 9.5, 0x6be6ff, 1.5], [12, 9.5, 0xff6ad5, 1.6], [21, 4, 0xd86bff, 1.2]]) {
+for (const [dx, dz, hex, s] of [[-14, 9, CRYSTAL_HEX.violet, 1.3], [-8, 9.5, CRYSTAL_HEX.sky, 1.5], [12, 9.5, CRYSTAL_HEX.rose, 1.6], [21, 4, CRYSTAL_HEX.violet, 1.2]]) {
   const x = BASE.x + dx, z = BASE.z + dz;
   taken.push({ x, z, r: s });
   crystals(x, z, hex, s, true);

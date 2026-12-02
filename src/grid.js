@@ -86,6 +86,7 @@ export function initGrid({ island, camera, canvas, onHover, onPick }) {
     const r = canvas.getBoundingClientRect();
     ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
     ray.setFromCamera(ndc, camera);
+    grid.ray = ray.ray; // kept so tall things (crystals, spires) can be tapped anywhere on them, not just at their foot
     const o = ray.ray.origin, d = ray.ray.direction, groundY = island.position.y;
     if (d.y > -0.02 || o.y <= groundY) return setHover(null); // looking up at the island from below
     const s = (groundY - o.y) / d.y;

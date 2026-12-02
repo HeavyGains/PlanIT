@@ -19,7 +19,7 @@ import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
-import { MINERALS, clusterNear, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
+import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
 import { isExplored } from './game/fog.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
@@ -73,7 +73,7 @@ initGrid({
       return;
     }
     // crystals say what they are, if a sample has told you, and how to get one
-    const cl = !placing && !choosing && !hauling && clusterNear(t.x, t.z);
+    const cl = !placing && !choosing && !hauling && tappedCluster(t);
     if (cl && isExplored(cl.x, cl.z)) {
       const known = mineralKnown(cl.mineral);
       hint.textContent = `${known ? MINERALS[cl.mineral].name : 'Unknown crystals'} · ${sampled(cl) ? 'already sampled' : 'tap to send a hauler bot for a sample'}`;
@@ -408,11 +408,14 @@ function showJobCard(site) {
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
 
 // ---------- crystal samples and the Science Journal ----------
+// the crystal or spire under the pointer: anywhere on it (even its tip), or on the snow right beside it
+const tappedCluster = t => clusterOnRay(grid.ray, island.position.y) || clusterNear(t.x, t.z);
 const mineralKnown = k => !!(progress.samples && progress.samples.count[k]);
 // Tapping a crystal cluster sends a free hauler bot to chip off a sample and bring it home.
 function sampleFrom(tile) {
-  const c = clusterNear(tile.x, tile.z);
-  if (!c || !isExplored(c.x, c.z)) return false;
+  const c = tappedCluster(tile);
+  if (!c) return false;
+  if (!isExplored(c.x, c.z)) { say('That ground has not been scouted yet. Send your buddy there first, then a hauler bot can go for a sample.', 6); return true; }
   const name = mineralKnown(c.mineral) ? `the ${MINERALS[c.mineral].name}` : 'these crystals';
   if (sampled(c) || c.pending) { say(`You already have a sample from ${name}. Try another cluster, or a different colour!`, 6); return true; }
   if (!canHaul()) { say('All the hauler bots are busy. When one is home, tap the crystals again.', 5); return true; }
