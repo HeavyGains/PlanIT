@@ -360,8 +360,8 @@ arrival.onArrive = () => showNameCard();
 // a shuttle comes whenever the colony has reached a level that brings a newcomer, and they haven't arrived yet
 function checkArrivals() {
   if (arrival.phase !== 'idle') return;
-  const radio = placed.some(p => p.type === 'radioTower' && p.state === 'done') ? 2 : 0; // the Radio Tower calls two more
-  if (roster.length - START_CREW < arrivalsDue(progress.level) + radio) {
+  for (const p of placed) if (p.calling && arrival.phase === 'idle' && !shuttleCalled) p.calling = false; // the call is answered: the dish goes back to listening
+  if (roster.length - START_CREW < arrivalsDue(progress.level) + (progress.calls || 0)) {
     startArrival();
     say('A shuttle is coming in to land at the pad! Someone new is joining the colony.', 8);
   }
@@ -383,6 +383,7 @@ function openBuilding(tile) {
   if (!site) return false;
   const b = BUILDINGS[site.type];
   if (site.state !== 'done') { say(`The ${b.name} is still being built.`, 4); return true; }
+  if (site.type === 'radioDish') { showDishCard(site); return true; }
   if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
   showJobCard(site);
   return true;
@@ -417,6 +418,33 @@ function showJobCard(site) {
   jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
+// ---------- the Radio Dish: the player calls a shuttle, and a new colonist arrives ----------
+// The dome has room for ROOM colonists (Ice Brick Homes will make more room later).
+const ROOM = 6;
+var shuttleCalled = false; // a call has gone out, and the shuttle has not landed yet
+function showDishCard(site) {
+  const full = roster.length >= ROOM, busy = arrival.phase !== 'idle' || shuttleCalled;
+  const note = busy ? 'A shuttle is on its way right now. Watch the landing pad!'
+    : full ? `The dome is full: ${roster.length} colonists live here already. More homes will make room for more.`
+    : `Send a message to the supply ship. A shuttle will bring someone new to live here. (${roster.length} of ${ROOM} places in the dome are taken.)`;
+  jobCard.innerHTML = `
+    <div class="big" aria-hidden="true">📡</div>
+    <h2>Radio Dish</h2>
+    <p>${note}</p>
+    <div class="row">${busy || full ? '' : '<button type="button" class="go" data-act="call">📡 Call a shuttle</button>'}<button type="button" data-act="close">Close</button></div>`;
+  jobCard.hidden = false;
+  const call = jobCard.querySelector('[data-act="call"]');
+  if (call) call.onclick = () => {
+    jobCard.hidden = true;
+    site.calling = true; shuttleCalled = true;
+    say('The dish tips up to the sky and sends a radio message to the supply ship...', 6);
+    setTimeout(() => { // the message takes a moment to get there, then the shuttle sets off
+      progress.calls = (progress.calls || 0) + 1; shuttleCalled = false;
+      checkArrivals(); drawMissions(); saveGame();
+    }, 5000);
+  };
+  jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
+}
 
 // ---------- crystal samples and the Science Journal ----------
 // the crystal or spire under the pointer: anywhere on it (even its tip), or on the snow right beside it
@@ -705,4 +733,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { sampleFrom, journalBtn, assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { openBuilding, sampleFrom, journalBtn, assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
