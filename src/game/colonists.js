@@ -29,6 +29,6 @@ export function nextSpecialty() {
   const pool = missing.length ? missing : Object.keys(SPECIALTIES);
   return pool[Math.floor(Math.random() * pool.length)];
 }
-// How many newcomers should have arrived by this colony level (one shuttle at Base, more later).
-export const arrivalsDue = level => (level >= 2 ? 1 : 0);
+// Newcomers only come when the player calls a shuttle with the Radio Dish (see main.js).
+export const arrivalsDue = () => 0;
 export const START_CREW = 3;
