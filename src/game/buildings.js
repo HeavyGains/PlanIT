@@ -8,7 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { island } from '../world/island.js';
 import { metal, darkMetal, paintedMetal, composite, soil } from '../world/materials.js';
 import { BASE } from '../world/layout.js';
-import { grid, block, TILE, refreshTile } from '../grid.js';
+import { grid, block, TILE, refreshTile, tileAt } from '../grid.js';
 import { stock, addStock } from './inventory.js';
 import { isExplored } from './fog.js';
 import { spots, KINDS, animated } from './resources.js';
@@ -44,9 +44,9 @@ export const BUILDINGS = {
     fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
   },
   habitat: {
-    name: 'Habitat Pod', icon: '🏠', cost: { ice: 12, algae: 2 }, size: 3, pipe: 0xffd36a, source: null, buildTime: 12, home: 2,
+    name: 'Habitat Pod', icon: '🏠', cost: { ice: 12, algae: 2 }, size: 3, pipe: 0xffd36a, source: null, buildTime: 12, home: 2, corridor: true,
     stages: ['laying the floor ring', 'raising the round walls', 'fitting the roof dome'],
-    blurb: 'A cosy round home for 2 colonists, so the Radio Dish can call more. Build it on any open, scouted snow.',
+    blurb: 'A cosy round home for 2 colonists, joined to the dome by a covered glass corridor. Build it on open, scouted snow near the base.',
     fact: 'A dome is a strong shape: it spreads the weight of snow all the way round, like an igloo. Round homes also have less wall for heat to escape through, so they stay warm.',
   },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
@@ -386,7 +386,7 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Conduits may share tiles, and prefer to (so pipes join into trunks instead of criss-crossing).
 function routeConduit(footprint) {
   const inFoot = new Set(footprint.map(t => t.i + ',' + t.j));
-  const usable = t => !!t && (t.walk || t.conduit) && !t.reserved && !inFoot.has(t.i + ',' + t.j);
+  const usable = t => !!t && (t.walk || t.conduit || t.corridor) && !t.reserved && !inFoot.has(t.i + ',' + t.j);
   const goals = new Map(); // tile beside a hub -> that hub
   for (const hub of HUBS) {
     // any free tile right up against the hub (the hub itself covers a couple of tiles, so look in a small square round it)
@@ -419,6 +419,90 @@ function routeConduit(footprint) {
   for (let t = end; t; t = came.get(t)) run.unshift(t);
   run.hub = goals.get(end); // which hub this conduit plugs into
   return run;
+}
+// ---------- corridors: homes are joined to the dome by a covered glass walkway ----------
+// The corridor leaves from the home's door (on whichever side gives the shortest walk), runs in straight lines
+// with square corners, and ends at the dome wall or joins another corridor. Bots cannot drive through a corridor,
+// so it may not pass in front of the airlock, and it may not box in any ground.
+const DOME_R = 6.3, AIR_DIR = { x: 0.571, z: 0.821 }; // (the airlock's direction, as in world/colony.js)
+const nearAirlock = t => { const dx = t.x - BASE.x, dz = t.z - BASE.z, d = Math.hypot(dx, dz); return d < 18 && (dx * AIR_DIR.x + dz * AIR_DIR.z) / d > 0.8; };
+const DOORS = [[1, 0, 0], [-1, 0, Math.PI], [0, 1, -Math.PI / 2], [0, -1, Math.PI / 2]]; // door side (di, dj) and the turn of the model that faces its door there
+function routeCorridor(type, tile, footprint) {
+  const n = BUILDINGS[type].size, mid = Math.floor(n / 2), c = footprintCentre(type, tile);
+  const inFoot = new Set(footprint.map(t => t.i + ',' + t.j));
+  const usable = t => !!t && (t.open || t.conduit) && !t.corridor && !t.reserved && !inFoot.has(t.i + ',' + t.j) && !nearAirlock(t);
+  const atDome = t => Math.hypot(t.x - BASE.x, t.z - BASE.z) < DOME_R + 1.3;
+  const joins = t => DIR4.map(([di, dj]) => tileIJ(t.i + di, t.j + dj)).find(nb => nb && nb.corridor) || null;
+  let best = null;
+  for (const [si, sj, rot] of DOORS) {
+    const start = tileIJ(si > 0 ? tile.i + n : si < 0 ? tile.i - 1 : tile.i + mid, sj > 0 ? tile.j + n : sj < 0 ? tile.j - 1 : tile.j + mid);
+    if (!usable(start)) continue;
+    const dist = new Map([[start, 0]]), came = new Map(), open = [start];
+    let end = null;
+    while (open.length) {
+      let bi = 0; for (let k = 1; k < open.length; k++) if (dist.get(open[k]) < dist.get(open[bi])) bi = k;
+      const cur = open.splice(bi, 1)[0];
+      if (atDome(cur) || joins(cur)) { end = cur; break; }
+      if (dist.get(cur) > 40) continue; // homes are built near the base
+      for (const [di, dj] of DIR4) {
+        const nb = tileIJ(cur.i + di, cur.j + dj);
+        if (!usable(nb)) continue;
+        const turn = came.has(cur) && (came.get(cur).i - cur.i !== cur.i - nb.i || came.get(cur).j - cur.j !== cur.j - nb.j) ? 0.6 : 0;
+        const d = dist.get(cur) + 1 + turn;
+        if (d < (dist.get(nb) ?? Infinity)) { dist.set(nb, d); came.set(nb, cur); if (!open.includes(nb)) open.push(nb); }
+      }
+    }
+    if (!end || (best && dist.get(end) >= best.cost)) continue;
+    const tiles = [];
+    for (let t = end; t; t = came.get(t)) tiles.unshift(t);
+    const door = { x: c.x + si * 1.3, z: c.z + sj * 1.3 };
+    const other = joins(end);
+    let last;
+    if (other && !atDome(end)) last = { x: other.x, z: other.z };
+    else { const dx = end.x - BASE.x, dz = end.z - BASE.z, l = Math.hypot(dx, dz); last = { x: BASE.x + dx / l * (DOME_R - 0.4), z: BASE.z + dz / l * (DOME_R - 0.4) }; }
+    best = { tiles, cost: dist.get(end), rot, pts: [door, ...tiles.map(t => ({ x: t.x, z: t.z })), last] };
+  }
+  return best;
+}
+// Would blocking these tiles box in any open ground? (Counts the ground bots can reach from the airlock, before and after.)
+function boxesIn(block) {
+  const blocked = new Set(block.map(t => t.i + ',' + t.j)), seen = new Set();
+  const count = skip => {
+    const a = tileAt(BASE.x + AIR_DIR.x * 11.4, BASE.z + AIR_DIR.z * 11.4); if (!a) return 0;
+    const q = [a]; seen.clear(); seen.add(a);
+    while (q.length) { const t = q.pop(); for (const [di, dj] of DIR4) { const nb = tileIJ(t.i + di, t.j + dj); if (nb && nb.walk && !seen.has(nb) && !(skip && blocked.has(nb.i + ',' + nb.j))) { seen.add(nb); q.push(nb); } } }
+    return seen.size;
+  };
+  const before = count(false), after = count(true);
+  return before - after > blocked.size + 2;
+}
+const tubeGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+function corridorMesh(pts, color) {
+  const g = new THREE.Group(), glow = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.0 });
+  conduitGlows.push(glow);
+  const W = 1.0, KNEE = 0.32, ARCH = 0.5, TALL = 1.7; // the arch is squashed upward so a colonist (1.3 m) fits
+  const segs = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.z - a.z), seg = new THREE.Group();
+    const L = len + (i < pts.length - 1 ? W / 2 : 0.05); // run past each corner so the pieces meet
+    const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== tubeGlass; m.receiveShadow = true; seg.add(m); return m; };
+    part(new THREE.BoxGeometry(W + 0.1, 0.12, L), darkMetal, 0, 0.06, 0);                                    // floor
+    for (const sx of [-1, 1]) {
+      part(new THREE.BoxGeometry(0.07, KNEE, L), paintedMetal, sx * W / 2, 0.12 + KNEE / 2, 0);            // low walls
+      part(new THREE.BoxGeometry(0.04, 0.03, L), glow, sx * (W / 2 - 0.06), 0.14, 0);                       // floor lights
+    }
+    const arch = part(new THREE.CylinderGeometry(ARCH, ARCH, L, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, 0.12 + KNEE, 0);
+    arch.rotation.x = -Math.PI / 2; arch.scale.z = (TALL - 0.12 - KNEE) / ARCH;                               // glass roof (scaled up)
+    for (let k = 0; k <= Math.floor(L / 0.9); k++) {                                                          // metal ribs over the glass
+      const rib = part(new THREE.TorusGeometry(ARCH + 0.01, 0.025, 4, 12, Math.PI), metal, 0, 0.12 + KNEE, -L / 2 + 0.1 + k * 0.9);
+      rib.scale.y = (TALL - 0.12 - KNEE) / ARCH;
+    }
+    seg.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2); seg.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+    if (i < pts.length - 1) { seg.position.x += (b.x - a.x) / len * W / 4; seg.position.z += (b.z - a.z) / len * W / 4; }
+    seg.visible = false; g.add(seg); segs.push(seg);
+  }
+  island.add(g);
+  return { group: g, segs, glow };
 }
 // A conduit is drawn as a low casing with a glowing line along the top. Segments are revealed one by one as it is laid.
 const casingMat = new THREE.MeshStandardMaterial({ color: 0x5a6184, roughness: 0.6, metalness: 0.35 });
@@ -472,6 +556,12 @@ export function checkPlace(type, tile) {
     const any = spots.some(s => s.found && s.kind === b.source && !s.usedBy);
     return { ok: false, why: any ? `The ${b.name} has to be close to a ${kind}. Look for the glowing rings.` : `The ${b.name} needs a ${kind}, and you have not found a free one yet. Keep scouting!` };
   }
+  if (b.corridor) {
+    const corridor = routeCorridor(type, tile, footprint);
+    if (!corridor) return { ok: false, why: `The ${b.name} needs a covered corridor to the dome, and one cannot get there from here. Try closer to the base, away from the airlock.` };
+    if (boxesIn([...footprint, ...corridor.tiles])) return { ok: false, why: 'Its corridor would wall in some ground, so the bots could not get there. Try a spot nearby.' };
+    return { ok: true, footprint, porch, run: [], corridor, source };
+  }
   const run = routeConduit(footprint);
   if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.' };
   return { ok: true, footprint, porch, run, source };
@@ -485,14 +575,16 @@ export function place(type, tile, { restoring = false } = {}) {
   const c = footprintCentre(type, tile);
   for (const t of check.footprint) { t.open = false; t.walk = false; refreshTile(t); }
   for (const t of check.run) { t.open = false; t.conduit = true; refreshTile(t); }  // still fine to drive over
-  for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); } // the ramp: kept clear, and bots keep off it (colonists step on it to reach the door)
+  for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); }
+  if (check.corridor) for (const t of check.corridor.tiles) { t.open = false; t.walk = false; t.corridor = true; refreshTile(t); } // the walkway: bots go round it // the ramp: kept clear, and bots keep off it (colonists step on it to reach the door)
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   if (group.userData.stages) { group.scale.set(1, 1, 1); for (const sg of group.userData.stages) { sg.scale.y = 0.02; sg.visible = false; } }
   island.add(group);
   const plan = planModel(type, c);
+  if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.source) check.source.usedBy = type; // one machine per spot
-  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
+  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorMesh(check.corridor.pts, BUILDINGS[type].pipe) : conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
 }
