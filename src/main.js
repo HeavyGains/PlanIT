@@ -14,11 +14,13 @@ import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
-import { hauler, haulers, work, sendHauler, sendHaulerRoute, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
+import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
 import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
+import { MINERALS, clusterNear, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
+import { isExplored } from './game/fog.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
@@ -58,7 +60,7 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t)) collectFrom(t); },
+  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t) && !sampleFrom(t)) collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (placing && lastPointer !== 'touch') showGhost(t);
@@ -68,6 +70,13 @@ initGrid({
     if (bld && bld.state === 'done') {
       const w = assignedTo(bld), name = BUILDINGS[bld.type].name;
       hint.textContent = !hasJobs(bld.type) ? name : w ? `${name} · ${w.name} works here · tap to change` : `${name} · nobody works here · tap to give someone a job`;
+      return;
+    }
+    // crystals say what they are, if a sample has told you, and how to get one
+    const cl = !placing && !choosing && !hauling && clusterNear(t.x, t.z);
+    if (cl && isExplored(cl.x, cl.z)) {
+      const known = mineralKnown(cl.mineral);
+      hint.textContent = `${known ? MINERALS[cl.mineral].name : 'Unknown crystals'} · ${sampled(cl) ? 'already sampled' : 'tap to send a hauler bot for a sample'}`;
       return;
     }
     // tapping a found resource spot says what it is and what it gives
@@ -398,6 +407,59 @@ function showJobCard(site) {
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
 
+// ---------- crystal samples and the Science Journal ----------
+const mineralKnown = k => !!(progress.samples && progress.samples.count[k]);
+// Tapping a crystal cluster sends a free hauler bot to chip off a sample and bring it home.
+function sampleFrom(tile) {
+  const c = clusterNear(tile.x, tile.z);
+  if (!c || !isExplored(c.x, c.z)) return false;
+  const name = mineralKnown(c.mineral) ? `the ${MINERALS[c.mineral].name}` : 'these crystals';
+  if (sampled(c) || c.pending) { say(`You already have a sample from ${name}. Try another cluster, or a different colour!`, 6); return true; }
+  if (!canHaul()) { say('All the hauler bots are busy. When one is home, tap the crystals again.', 5); return true; }
+  const h = sendHaulerSample({ x: c.x, z: c.z, color: MINERALS[c.mineral].hex, sample: c });
+  if (!h) { say('A hauler bot cannot reach those crystals.', 5); return true; }
+  c.pending = true;
+  if (controls.autoRotate) { controls.autoRotate = false; syncSpin(); }
+  say(`${haulers.length > 1 ? 'Hauler ' + h.number : 'The hauler bot'} is off to chip a small sample from ${name}. Back at the base, it goes in the Science Journal.`, 7);
+  syncHaul();
+  return true;
+}
+work.onSample = c => {
+  c.pending = false;
+  const m = MINERALS[c.mineral], r = addSample(c);
+  say(r.first ? `New crystal! The sample is ${m.name} ${m.icon}. Open the Journal to read about it. +${r.points} ⭐`
+              : `Another ${m.name} sample for the Journal. More data! +${r.points} ⭐`, 9);
+  pointsTag.classList.add('bump'); setTimeout(() => pointsTag.classList.remove('bump'), 450);
+  if (r.first) { journalBtn.classList.add('new'); }
+  drawMissions(); saveGame();
+};
+const journalBtn = document.createElement('button'); journalBtn.type = 'button'; journalBtn.className = 'good journalTag';
+journalBtn.innerHTML = '<span class="icon" aria-hidden="true">📔</span><span>Journal</span>'; journalBtn.title = 'Science Journal';
+stockBar.append(journalBtn);
+const journal = document.createElement('div'); journal.id = 'journal'; journal.hidden = true;
+journal.setAttribute('role', 'dialog'); journal.setAttribute('aria-label', 'Science Journal');
+document.body.append(journal);
+let journalPage = 0;
+function drawJournal() {
+  const pages = journalPages(), page = pages[journalPage];
+  const open = pages.reduce((n, p) => n + p.cards.filter(c => c.open).length, 0), all = pages.reduce((n, p) => n + p.cards.length, 0);
+  journal.innerHTML = `
+    <div class="top"><h2>📔 Science Journal</h2><span class="count">${open} of ${all} cards</span><button type="button" class="x" aria-label="Close">✕</button></div>
+    <div class="tabs" role="tablist">${pages.map((p, i) => `<button type="button" role="tab" aria-selected="${i === journalPage}" data-p="${i}">${p.title} <small>${p.cards.filter(c => c.open).length}/${p.cards.length}</small></button>`).join('')}</div>
+    <p class="note">${page.note}</p>
+    <div class="cards">${page.cards.map(c => c.open
+      ? `<div class="fact"${c.color ? ` style="--glow:${c.color}"` : ''}><div class="ic" aria-hidden="true">${c.icon}</div><b>${c.title}</b>${c.extra ? `<small>${c.extra}</small>` : ''}<p>${c.text}</p></div>`
+      : `<div class="fact locked"><div class="ic" aria-hidden="true">?</div><b>???</b><p>${c.how}</p></div>`).join('')}</div>`;
+  journal.querySelector('.x').onclick = () => { journal.hidden = true; };
+  journal.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { journalPage = +b.dataset.p; drawJournal(); });
+}
+journalBtn.onclick = () => {
+  if (!journal.hidden) { journal.hidden = true; return; }
+  journalBtn.classList.remove('new'); drawJournal(); journal.hidden = false; toast.hidden = true;
+  progress.journalOpened = true;
+};
+addEventListener('keydown', e => { if (e.key === 'Escape') journal.hidden = true; });
+
 // ---------- save and load ----------
 document.getElementById('newGame').onclick = () => {
   if (confirm('Start a brand new colony? The one you have now will be gone for good.')) newGame();
@@ -548,7 +610,8 @@ function collectFrom(tile) {
 work.onChange = () => syncHaul();
 work.onTripDone = cargo => {
   const sum = {};
-  for (const c of cargo) sum[c.good] = (sum[c.good] || 0) + c.amount;
+  for (const c of cargo) if (c.good) sum[c.good] = (sum[c.good] || 0) + c.amount;
+  if (!Object.keys(sum).length) return; // a science trip: the sample has its own message
   say('Delivered! ' + Object.entries(sum).map(([g, n]) => `+${n} ${GOODS[g].label} ${GOODS[g].icon}`).join('  '), 6);
 };
 syncHaul();
@@ -621,4 +684,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { sampleFrom, journalBtn, assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console

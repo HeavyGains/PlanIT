@@ -24,7 +24,7 @@ const SLOTS = [slot(13.4, 3.1, 0.45), slot(16.4, 3.1, 0.45), slot(16.4, 5.6, 0.6
 SLOTS.forEach(s => block(s.x, s.z, 0.6, 'parking'));
 
 // Shared events for the game screen. Each callback gets the hauler too, as the last argument.
-export const work = { onChange: null, onDeliver: null, onTripDone: null };
+export const work = { onChange: null, onDeliver: null, onTripDone: null, onSample: null };
 export const haulers = [];
 
 function makeHauler(home) {
@@ -84,13 +84,22 @@ export function sendHaulerRoute(stopsToVisit) {
   return nextStop(h) ? h : false;
 }
 export const sendHauler = s => (sendHaulerRoute([s]) ? 'started' : 'unreachable');
+// A science trip: drive to a crystal cluster, chip off a small sample, and bring it home.
+// `target` is { x, z, color, sample: <anything the game wants back> }.
+export function sendHaulerSample(target) {
+  const free = freeHaulers();
+  if (!free.length) return false;
+  const h = free.reduce((a, b) => (Math.hypot(a.group.position.x - target.x, a.group.position.z - target.z) <= Math.hypot(b.group.position.x - target.x, b.group.position.z - target.z) ? a : b));
+  h.route = [target]; h.stop = -1; h.cargo = [];
+  return nextStop(h) ? h : false;
+}
 
 function nextStop(h) {
   while (++h.stop < h.route.length) {
     const target = h.route[h.stop];
     const path = findPath(h.group.position.x, h.group.position.z, target.x, target.z);
     if (!path) continue; // can't get to this one: skip it
-    h.job = { spot: target, good: goodFor(target.kind) };
+    h.job = { spot: target, good: target.sample ? null : goodFor(target.kind) };
     h.drive.follow(path); setState(h, 'fetch');
     return true;
   }
@@ -113,14 +122,15 @@ function updateOne(h, t, dt) {
     if (h.drive.step(dt)) { h.timer = 0; setState(h, 'load'); }
   } else if (h.state === 'load') {
     h.timer += dt;
-    const { spot: s, good } = h.job, color = KINDS[s.kind].color;
+    const { spot: s, good } = h.job, color = s.sample ? s.color : KINDS[s.kind].color;
     h.drive.turnToward(Math.atan2(s.x - h.group.position.x, s.z - h.group.position.z), dt);
     h.loadMat.color.setHex(color); h.loadMat.emissive.setHex(color);
-    showLoad(h, basket(h, Math.min(1, h.timer / LOAD_TIME)));                  // blocks drop into the basket one by one
-    s.group.scale.setScalar(1 + Math.sin(h.timer * 9) * 0.03);                // the spot jiggles while it is worked
+    // a sample is one small glowing chip; a resource fills the basket block by block
+    showLoad(h, s.sample ? (h.timer > LOAD_TIME * 0.6 ? 1 : 0) : basket(h, Math.min(1, h.timer / LOAD_TIME)));
+    if (!s.sample) s.group.scale.setScalar(1 + Math.sin(h.timer * 9) * 0.03); // the spot jiggles while it is worked
     if (h.timer >= LOAD_TIME) {
-      s.group.scale.setScalar(1);
-      h.cargo.push({ good, amount: GOODS[good].load, spot: s });
+      if (!s.sample) s.group.scale.setScalar(1);
+      h.cargo.push(s.sample ? { sample: s.sample, spot: s } : { good, amount: GOODS[good].load, spot: s });
       h.job = null;
       nextStop(h);
     }
@@ -129,10 +139,14 @@ function updateOne(h, t, dt) {
   } else if (h.state === 'unload') {
     h.timer += dt;
     h.drive.turnToward(h.home.facing, dt);
-    showLoad(h, Math.floor((1 - Math.min(1, h.timer / UNLOAD_TIME)) * basket(h, 0)));
+    const sampleTrip = h.cargo.some(c => c.sample);
+    showLoad(h, sampleTrip ? (h.timer < UNLOAD_TIME * 0.5 ? 1 : 0) : Math.floor((1 - Math.min(1, h.timer / UNLOAD_TIME)) * basket(h, 0)));
     if (h.timer >= UNLOAD_TIME) {
       showLoad(h, 0);
-      for (const c of h.cargo) { addStock(c.good, c.amount); work.onDeliver && work.onDeliver(c.good, c.amount, c.spot, h); }
+      for (const c of h.cargo) {
+        if (c.sample) { work.onSample && work.onSample(c.sample, h); continue; }
+        addStock(c.good, c.amount); work.onDeliver && work.onDeliver(c.good, c.amount, c.spot, h);
+      }
       const cargo = h.cargo; h.cargo = []; h.route = [];
       setState(h, 'idle');
       work.onTripDone && work.onTripDone(cargo, h);
