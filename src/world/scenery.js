@@ -105,11 +105,11 @@ export function crystals(x, z, hex, scale = 1, light = true) {
   island.add(grp);
   block(x, z, 0.75 * scale);
 }
-// four kinds of crystal, each its own clear colour (see MINERALS in game/journal.js)
-export const CRYSTAL_HEX = { violet: 0x9b5cff, sky: 0x5fd8ff, rose: 0xff5c9a, jade: 0x45f5b0 };
-const COLORS = [CRYSTAL_HEX.violet, CRYSTAL_HEX.sky, CRYSTAL_HEX.rose, CRYSTAL_HEX.jade];
+// two kinds of glowing crystal, each its own clear colour (see MINERALS in game/journal.js)
+export const CRYSTAL_HEX = { rose: 0xff5c9a, jade: 0x45f5b0 };
+const COLORS = [CRYSTAL_HEX.rose, CRYSTAL_HEX.jade];
 // A few lit clusters close to the colony (real lights are costly, so only these four cast light)...
-for (const [dx, dz, hex, s] of [[-14, 9, CRYSTAL_HEX.violet, 1.3], [-8, 9.5, CRYSTAL_HEX.sky, 1.5], [12, 9.5, CRYSTAL_HEX.rose, 1.6], [21, 4, CRYSTAL_HEX.violet, 1.2]]) {
+for (const [dx, dz, hex, s] of [[-14, 9, CRYSTAL_HEX.rose, 1.3], [-8, 9.5, CRYSTAL_HEX.jade, 1.5], [12, 9.5, CRYSTAL_HEX.rose, 1.6], [21, 4, CRYSTAL_HEX.jade, 1.2]]) {
   const x = BASE.x + dx, z = BASE.z + dz;
   taken.push({ x, z, r: s });
   crystals(x, z, hex, s, true);

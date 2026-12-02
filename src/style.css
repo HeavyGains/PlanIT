@@ -120,6 +120,7 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #buildMenu .card:hover { border-color: var(--amber); }
 #buildMenu .card:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 #buildMenu .card.short { opacity: 0.72; }
+#buildMenu .card.locked { opacity: 0.6; border-style: dashed; }
 #buildMenu .pic { font-size: 1.9rem; line-height: 1; }
 #buildMenu .txt { display: flex; flex-direction: column; gap: 3px; }
 #buildMenu b { font: 600 1.02rem var(--font-display); }
@@ -283,3 +284,4 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #journal .fact.locked { border-style: dashed; border-color: var(--edge); box-shadow: none; opacity: 0.7; }
 #journal .fact.locked .ic { font: 600 1.4rem var(--font-display); color: var(--ink-dim); }
 #journal .fact.locked p { color: var(--ink-dim); }
+#jobCard .row button.go { background: rgba(255, 92, 154, 0.25); border-color: #ff7fb0; }

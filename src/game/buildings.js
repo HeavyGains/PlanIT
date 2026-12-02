@@ -43,6 +43,14 @@ export const BUILDINGS = {
     blurb: 'Steam from deep underground spins a turbine to make electricity. Build it beside a steam vent.',
     fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
   },
+  // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
+  radioDish: {
+    name: 'Radio Dish', icon: '📡', cost: { ice: 16, crystal: 1 }, size: 3, pipe: 0xff7fb0, source: null,
+    unlock: 'rose', limit: 1, buildTime: 20,
+    stages: ['pouring the foundation and building the radio hut', 'raising the pedestal', 'lifting the big dish into place', 'fitting the Rose Spar crystal at the focus'],
+    blurb: 'A big radio dish. Tap it to call a shuttle, and a new colonist comes to live here. Build it on any open, scouted snow.',
+    fact: 'Radios send messages as invisible waves that travel at the speed of light. Real radios keep perfect time with a tiny crystal that wobbles millions of times every second!',
+  },
 };
 // The walk-in greenhouse's sizes, shared with the colonists who walk in and out of it.
 export const GH = { floor: 0.22, doorW: 0.95, doorH: 1.8, ramp: 0.6, slide: 0.92 };
@@ -119,6 +127,12 @@ const solarMat = (() => {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.5, emissive: 0x1a2a66, emissiveIntensity: 0.5 });
 })();
+// a straight bar from point a to point b (for lattice masts and frames)
+function strut(a, b, r, mat) {
+  const d = new THREE.Vector3().subVectors(b, a), m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), 6), mat);
+  m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  m.castShadow = true; return m;
+}
 const glowMat = hex => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.2, roughness: 0.3 });
 const spinners = []; // parts that turn once a building is running: { mesh, speed, owner }
 function buildModel(type) {
@@ -221,6 +235,57 @@ function buildModel(type) {
     for (const side of [-1, 1]) for (const x of [-1.3, 1.0]) add(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 4), darkMetal, x, 1.77, side * 0.88);
     lamp.visible = false;
     g.userData.plants = plants; g.userData.lamp = lamp; g.userData.door = doorPanel;
+  } else if (type === 'radioDish') {
+    // A big radio dish on a turning pedestal, with a Rose Spar crystal held at its focus, and a little radio hut.
+    // It is built in four stages; each stage is its own group, grown upward from its own base height.
+    // While it is listening the dish slowly sweeps round; when the player calls a shuttle it tips up to the sky and sends out waves.
+    g.children[0].scale.set(1.5, 1, 1.5);                                                              // bigger foundation pad
+    const stages = [];
+    const stage = (y0, parent = g) => { const sg = new THREE.Group(); sg.position.y = y0; parent.add(sg); stages.push(sg); return sg; };
+    // put a part into a stage, at its height on the finished dish (a ready-made part keeps its own position)
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = geo.isObject3D ? geo : new THREE.Mesh(geo, mat); if (!geo.isObject3D) { m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; } else m.position.y -= y0; sg.add(m); return m; };
+    const DX = 0.25, DZ = -0.25, R = 2.2, CAP = 0.64, RIM = R * Math.sin(CAP), DEPTH = R * (1 - Math.cos(CAP)), FOCUS = R / 2;
+    const accent = glowMat(0xff7fb0);
+    // stage 1: the round plinth, the radio hut, and a cable trench between them
+    const s0 = stage(0);
+    put(s0, 0, new THREE.CylinderGeometry(0.8, 0.9, 0.3, 24), darkMetal, DX, 0.28, DZ);
+    put(s0, 0, new RoundedBoxGeometry(0.85, 0.8, 0.75, 3, 0.07), paintedMetal, -0.95, 0.52, 0.95);      // radio hut
+    put(s0, 0, new RoundedBoxGeometry(0.95, 0.07, 0.85, 2, 0.03), darkMetal, -0.95, 0.95, 0.95);        // its roof
+    put(s0, 0, new THREE.BoxGeometry(0.32, 0.56, 0.03), darkMetal, -0.95, 0.42, 1.34);                  // door
+    put(s0, 0, new THREE.BoxGeometry(0.22, 0.07, 0.03), accent, -0.65, 0.72, 1.34);                     // status light
+    put(s0, 0, new THREE.BoxGeometry(0.03, 0.18, 0.32), glowMat(0x9fe8ff), -0.52, 0.6, 0.95).material.emissiveIntensity = 0.7; // window
+    put(s0, 0, new THREE.BoxGeometry(1.0, 0.05, 0.14), metal, -0.4, 0.17, 0.4).rotation.y = Math.PI / 4;
+    // stage 2: the pedestal and the turntable on top
+    const s1 = stage(0.43);
+    put(s1, 0.43, new THREE.CylinderGeometry(0.3, 0.45, 1.2, 16), paintedMetal, DX, 1.03, DZ);
+    put(s1, 0.43, new THREE.TorusGeometry(0.36, 0.04, 6, 20), accent, DX, 1.2, DZ).rotation.x = Math.PI / 2;
+    put(s1, 0.43, new THREE.CylinderGeometry(0.55, 0.55, 0.14, 20), darkMetal, DX, 1.7, DZ);
+    // stage 3: the dish itself. "aim" turns it round; "tilt" tips it toward the sky.
+    const s2 = stage(1.77);
+    const aim = new THREE.Group(); aim.position.set(DX, 1.77, DZ); put(s2, 1.77, aim);
+    for (const sx of [-1, 1]) { const arm = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.62, 0.3, 2, 0.03), metal); arm.position.set(sx * 0.42, 0.3, 0); arm.castShadow = true; aim.add(arm); } // the yoke
+    const tilt = new THREE.Group(); tilt.position.y = 0.55; tilt.rotation.x = -0.8; aim.add(tilt);
+    const dishMat = paintedMetal.clone(); dishMat.side = THREE.DoubleSide;
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(R, 36, 8, 0, Math.PI * 2, 0, CAP), dishMat);
+    bowl.rotation.x = Math.PI; bowl.position.y = R; bowl.castShadow = true; bowl.receiveShadow = true; tilt.add(bowl); // a shallow bowl, open side up
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(RIM, 0.045, 6, 48), metal); rim.rotation.x = Math.PI / 2; rim.position.y = DEPTH; tilt.add(rim);
+    const hubM = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.22, 16), darkMetal); hubM.position.y = -0.05; tilt.add(hubM);
+    for (let k = 0; k < 6; k++) { // ribs on the back of the bowl
+      const a = k * Math.PI / 3, rib = strut(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(Math.cos(a) * RIM * 0.95, DEPTH - 0.06, Math.sin(a) * RIM * 0.95), 0.03, darkMetal);
+      tilt.add(rib);
+    }
+    // stage 4 (it rides on the dish): three legs holding the Rose Spar crystal at the focus
+    const s3 = stage(DEPTH, tilt);
+    for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3 + 0.3; put(s3, DEPTH, strut(new THREE.Vector3(Math.cos(a) * RIM * 0.92, DEPTH, Math.sin(a) * RIM * 0.92), new THREE.Vector3(0, FOCUS + 0.1, 0), 0.025, metal)); }
+    put(s3, DEPTH, new THREE.CylinderGeometry(0.13, 0.17, 0.12, 12), darkMetal, 0, FOCUS + 0.1, 0);
+    const gem = put(s3, DEPTH, new THREE.OctahedronGeometry(0.15, 0), glowMat(0xff5c9a), 0, FOCUS - 0.12, 0); gem.scale.set(1, 1.8, 1);
+    // radio waves: rings that leave the dish along its aim when a call goes out
+    const waves = [];
+    for (let i = 0; i < 3; i++) {
+      const w = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 6, 40), new THREE.MeshBasicMaterial({ color: 0xff9ac4, transparent: true, opacity: 0, depthWrite: false }));
+      w.rotation.x = Math.PI / 2; w.visible = false; tilt.add(w); waves.push(w);
+    }
+    g.userData.stages = stages; g.userData.gem = gem; g.userData.waves = waves; g.userData.aim = aim; g.userData.tilt = tilt;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
@@ -385,6 +450,7 @@ export function place(type, tile, { restoring = false } = {}) {
   for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); } // the ramp: kept clear, and bots keep off it (colonists step on it to reach the door)
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
+  if (group.userData.stages) { group.scale.set(1, 1, 1); for (const sg of group.userData.stages) { sg.scale.y = 0.02; sg.visible = false; } }
   island.add(group);
   const plan = planModel(type, c);
   if (check.source) check.source.usedBy = type; // one machine per spot
@@ -408,6 +474,7 @@ export function releaseGround() { while (reservedTiles.length) reservedTiles.pop
 
 // Put a saved building back (already paid for). If it was finished, it appears finished, conduit and all.
 export function restoreBuilding(type, tile, done) {
+  if (type === 'radioTower') type = 'radioDish';
   let site = place(type, tile, { restoring: true });
   // older saves had a smaller greenhouse: if the new, bigger one does not fit where it stood, try a step to each side
   for (const [di, dj] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2], [-2, -1], [-1, -2], [-2, -2]]) {
@@ -419,6 +486,7 @@ export function restoreBuilding(type, tile, done) {
   if (done) {
     site.state = 'done'; site.progress = 1;
     site.group.visible = true; site.group.scale.set(1, 1, 1); site.plan.visible = false;
+    for (const sg of site.group.userData.stages || []) { sg.scale.y = 1; sg.visible = true; }
     for (const seg of site.conduit.segs) seg.visible = true;
     if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
   }
@@ -436,6 +504,13 @@ export function updateBuildings(t, dt) {
       const gap = p.doorOpen - p.doorShown;
       p.doorShown += Math.sign(gap) * Math.min(Math.abs(gap), dt * 1.6);
       u.door.position.z = p.doorShown * GH.slide;
+    }
+    if (u.waves) { // the radio dish: sweeps slowly while it listens; tips up to the sky and sends waves out while calling
+      const calling = running && !!p.calling;
+      if (running && !calling) u.aim.rotation.y += dt * 0.12;
+      u.tilt.rotation.x += ((calling ? -0.12 : -0.8) - u.tilt.rotation.x) * Math.min(1, dt * 0.8);
+      u.gem.material.emissiveIntensity = !running ? 0.4 : calling ? 2.2 + Math.sin(t * 9) * 0.8 : 1.2 + Math.sin(t * 2) * 0.3;
+      u.waves.forEach((w, i) => { const f = ((t * 0.6 + i / 3) % 1); w.visible = calling; w.position.y = 1.1 + f * 6; w.scale.setScalar(0.5 + f * 2.5); w.material.opacity = 0.6 * (1 - f); });
     }
     if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08 * workBoost(p))); // vegetables slowly grow
   }

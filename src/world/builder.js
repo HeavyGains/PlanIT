@@ -7,6 +7,7 @@ import { AIRLOCK } from './colony.js';
 import { block } from '../grid.js';
 import { findPath } from '../game/pathfind.js';
 import { makeTrackedBot, makeDriver, botMats } from './bots.js';
+import { BUILDINGS } from '../game/buildings.js';
 
 const SPEED = 3.0;        // metres per second
 const BUILD_TIME = 5.0;   // seconds to assemble a building
@@ -42,7 +43,7 @@ const drive = makeDriver(builder, SPEED, bot.roll);
 
 // ---------- its work ----------
 // state: 'idle' | 'go' (driving to a site) | 'build' | 'lay' (laying the conduit) | 'back'
-export const crew = { state: 'idle', queue: [], site: null, timer: 0, onChange: null, onDone: null };
+export const crew = { state: 'idle', queue: [], site: null, timer: 0, onChange: null, onDone: null, onStage: null };
 const setState = s => { crew.state = s; crew.onChange && crew.onChange(s); };
 
 export function sendBuilder(site) {
@@ -74,8 +75,13 @@ export function updateBuilder(t, dt) {
     const s = crew.site;
     crew.timer += dt;
     drive.turnToward(Math.atan2(s.x - builder.position.x, s.z - builder.position.z), dt);
-    s.progress = Math.min(1, crew.timer / BUILD_TIME);
-    s.group.scale.set(1, Math.max(0.02, s.progress), 1);                       // the building rises from its pad
+    s.progress = Math.min(1, crew.timer / (BUILDINGS[s.type].buildTime || BUILD_TIME));
+    const st = s.group.userData.stages;
+    if (st) { // a big building goes up one stage at a time, each rising from the top of the one before
+      st.forEach((sg, k) => { const f = Math.min(1, Math.max(0, s.progress * st.length - k)); sg.visible = f > 0; sg.scale.y = Math.max(0.02, f); });
+      const k = Math.min(st.length - 1, Math.floor(s.progress * st.length));
+      if (k !== s.stage) { s.stage = k; crew.onStage && crew.onStage(s, k); }
+    } else s.group.scale.set(1, Math.max(0.02, s.progress), 1);                // the building rises from its pad
     arm = { shoulder: 0.75 + Math.sin(t * 5) * 0.28, elbow: 0.55 + Math.sin(t * 7 + 1) * 0.35 }; // arm reaches out and works
     welding = true;
     if (s.progress >= 1) { s.group.scale.set(1, 1, 1); s.state = 'laying'; crew.timer = 0; setState('lay'); }
