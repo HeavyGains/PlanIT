@@ -74,7 +74,8 @@ initGrid({
     }
     // crystals say what they are, if a sample has told you, and how to get one
     const cl = !placing && !choosing && !hauling && tappedCluster(t);
-    if (cl && isExplored(cl.x, cl.z)) {
+    if (cl && !clusterScouted(cl)) { hint.textContent = 'Unknown crystals · scout this ground first, then tap for a sample'; return; }
+    if (cl) {
       const known = mineralKnown(cl.mineral);
       hint.textContent = `${known ? MINERALS[cl.mineral].name : 'Unknown crystals'} · ${sampled(cl) ? 'already sampled' : 'tap to send a hauler bot for a sample'}`;
       return;
@@ -410,12 +411,14 @@ addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true
 // ---------- crystal samples and the Science Journal ----------
 // the crystal or spire under the pointer: anywhere on it (even its tip), or on the snow right beside it
 const tappedCluster = t => clusterOnRay(grid.ray, island.position.y) || clusterNear(t.x, t.z);
+// a cluster counts as scouted if the snow right round it has been explored (its very centre can sit under the soft edge of the fog)
+const clusterScouted = c => { const r = (c.r || 1) + 1.5; if (isExplored(c.x, c.z)) return true; for (let a = 0; a < 8; a++) if (isExplored(c.x + Math.cos(a * Math.PI / 4) * r, c.z + Math.sin(a * Math.PI / 4) * r)) return true; return false; };
 const mineralKnown = k => !!(progress.samples && progress.samples.count[k]);
 // Tapping a crystal cluster sends a free hauler bot to chip off a sample and bring it home.
 function sampleFrom(tile) {
   const c = tappedCluster(tile);
   if (!c) return false;
-  if (!isExplored(c.x, c.z)) { say('That ground has not been scouted yet. Send your buddy there first, then a hauler bot can go for a sample.', 6); return true; }
+  if (!clusterScouted(c)) { say('Those crystals are out in ground nobody has scouted yet. Send your buddy scouting near them first, then a hauler bot can go for a sample.', 7); return true; }
   const name = mineralKnown(c.mineral) ? `the ${MINERALS[c.mineral].name}` : 'these crystals';
   if (sampled(c) || c.pending) { say(`You already have a sample from ${name}. Try another cluster, or a different colour!`, 6); return true; }
   if (!canHaul()) { say('All the hauler bots are busy. When one is home, tap the crystals again.', 5); return true; }
