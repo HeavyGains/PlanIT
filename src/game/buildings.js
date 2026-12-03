@@ -455,12 +455,12 @@ function routeCorridor(type, tile, footprint) {
     if (!end || (best && dist.get(end) >= best.cost)) continue;
     const tiles = [];
     for (let t = end; t; t = came.get(t)) tiles.unshift(t);
-    const door = { x: c.x + si * 1.3, z: c.z + sj * 1.3 };
+    const door = { x: c.x + si * 1.15, z: c.z + sj * 1.15 }; // just inside the round wall, so the tube meets it with no gap
     const other = joins(end);
     let last;
     if (other && !atDome(end)) last = { x: other.x, z: other.z };
     else { const dx = end.x - BASE.x, dz = end.z - BASE.z, l = Math.hypot(dx, dz); last = { x: BASE.x + dx / l * (DOME_R - 0.4), z: BASE.z + dz / l * (DOME_R - 0.4) }; }
-    best = { tiles, cost: dist.get(end), rot, pts: [door, ...tiles.map(t => ({ x: t.x, z: t.z })), last] };
+    best = { tiles, cost: dist.get(end), rot, join: !!(other && !atDome(end)), pts: [door, ...tiles.map(t => ({ x: t.x, z: t.z })), last] };
   }
   return best;
 }
@@ -477,29 +477,62 @@ function boxesIn(block) {
   return before - after > blocked.size + 2;
 }
 const tubeGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
-function corridorMesh(pts, color) {
+// A corridor is made of straight glass tubes between round junction hubs. There is a hub at every corner, and where
+// it joins another corridor, so the tubes never cross or overlap: each one stops inside a hub's solid wall.
+const HUB_R = 0.8, TUBE_W = 1.0, HUB_IN = 0.62; // a tube reaches this far into a hub (its corners are then hidden inside the wall)
+function corridorMesh(rawPts, color, joinsAnother) {
   const g = new THREE.Group(), glow = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.0 });
   conduitGlows.push(glow);
-  const W = 1.0, KNEE = 0.32, ARCH = 0.5, TALL = 1.7; // the arch is squashed upward so a colonist (1.3 m) fits
+  // straight runs only: drop the points in the middle of a straight line
+  const pts = rawPts.filter((q, i) => {
+    if (i === 0 || i === rawPts.length - 1) return true;
+    const a = rawPts[i - 1], b = rawPts[i + 1];
+    return Math.abs((q.x - a.x) * (b.z - q.z) - (q.z - a.z) * (b.x - q.x)) > 1e-6;
+  });
+  const hubAt = i => (i > 0 && i < pts.length - 1) || (i === pts.length - 1 && joinsAnother);
+  const KNEE = 0.32, ARCH = TUBE_W / 2, TALL = 1.7;
   const segs = [];
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.z - a.z), seg = new THREE.Group();
-    const L = len + (i < pts.length - 1 ? W / 2 : 0.05); // run past each corner so the pieces meet
+  const tube = (a, b, startHub, endHub) => {
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), ux = dx / d, uz = dz / d;
+    const s0 = startHub ? HUB_IN : 0, s1 = d - (endHub ? HUB_IN : 0), L = s1 - s0;
+    if (L <= 0.05) return null;
+    const seg = new THREE.Group();
     const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== tubeGlass; m.receiveShadow = true; seg.add(m); return m; };
-    part(new THREE.BoxGeometry(W + 0.1, 0.12, L), darkMetal, 0, 0.06, 0);                                    // floor
+    part(new THREE.BoxGeometry(TUBE_W + 0.1, 0.12, L), darkMetal, 0, 0.06, 0);                               // floor
     for (const sx of [-1, 1]) {
-      part(new THREE.BoxGeometry(0.07, KNEE, L), paintedMetal, sx * W / 2, 0.12 + KNEE / 2, 0);            // low walls
-      part(new THREE.BoxGeometry(0.04, 0.03, L), glow, sx * (W / 2 - 0.06), 0.14, 0);                       // floor lights
+      part(new THREE.BoxGeometry(0.07, KNEE, L), paintedMetal, sx * TUBE_W / 2, 0.12 + KNEE / 2, 0);        // low walls
+      part(new THREE.BoxGeometry(0.04, 0.03, L), glow, sx * (TUBE_W / 2 - 0.06), 0.14, 0);                   // floor lights
     }
     const arch = part(new THREE.CylinderGeometry(ARCH, ARCH, L, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, 0.12 + KNEE, 0);
-    arch.rotation.x = -Math.PI / 2; arch.scale.z = (TALL - 0.12 - KNEE) / ARCH;                               // glass roof (scaled up)
-    for (let k = 0; k <= Math.floor(L / 0.9); k++) {                                                          // metal ribs over the glass
-      const rib = part(new THREE.TorusGeometry(ARCH + 0.01, 0.025, 4, 12, Math.PI), metal, 0, 0.12 + KNEE, -L / 2 + 0.1 + k * 0.9);
+    arch.rotation.x = -Math.PI / 2; arch.scale.z = (TALL - 0.12 - KNEE) / ARCH;                              // glass roof
+    // metal ribs, evenly spaced and kept back from the ends
+    const n = Math.max(1, Math.round(L / 0.9));
+    for (let k = 0; k < n; k++) {
+      const rib = part(new THREE.TorusGeometry(ARCH + 0.01, 0.025, 4, 12, Math.PI), metal, 0, 0.12 + KNEE, -L / 2 + (k + 0.5) * L / n);
       rib.scale.y = (TALL - 0.12 - KNEE) / ARCH;
     }
-    seg.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2); seg.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-    if (i < pts.length - 1) { seg.position.x += (b.x - a.x) / len * W / 4; seg.position.z += (b.z - a.z) / len * W / 4; }
-    seg.visible = false; g.add(seg); segs.push(seg);
+    const mid = (s0 + s1) / 2;
+    seg.position.set(a.x + ux * mid, 0, a.z + uz * mid); seg.rotation.y = Math.atan2(dx, dz);
+    return seg;
+  };
+  const hub = q => { // a round junction: solid walls, a domed roof with a glowing skylight, and a light ring at the foot
+    const h = new THREE.Group();
+    const part = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; m.receiveShadow = true; h.add(m); return m; };
+    part(new THREE.CylinderGeometry(HUB_R + 0.06, HUB_R + 0.1, 0.14, 24), darkMetal, 0.07);
+    part(new THREE.CylinderGeometry(HUB_R, HUB_R, 1.2, 24), paintedMetal, 0.14 + 0.6);
+    part(new THREE.TorusGeometry(HUB_R + 0.04, 0.03, 6, 32), glow, 0.18).rotation.x = Math.PI / 2;
+    part(new THREE.TorusGeometry(HUB_R + 0.01, 0.04, 6, 32), metal, 1.34).rotation.x = Math.PI / 2;
+    part(new THREE.SphereGeometry(HUB_R, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), paintedMetal, 1.34).scale.y = 0.62;
+    part(new THREE.CylinderGeometry(0.2, 0.24, 0.08, 14), darkMetal, 1.34 + HUB_R * 0.62 - 0.02);
+    part(new THREE.CircleGeometry(0.17, 14), glowMat(0x9fe8ff), 1.34 + HUB_R * 0.62 + 0.025).rotation.x = -Math.PI / 2;
+    h.position.set(q.x, 0, q.z);
+    return h;
+  };
+  // pieces in the order the builder lays them: tube, hub, tube, hub ...
+  for (let i = 1; i < pts.length; i++) {
+    const t = tube(pts[i - 1], pts[i], hubAt(i - 1), hubAt(i));
+    if (t) { t.visible = false; g.add(t); segs.push(t); }
+    if (hubAt(i)) { const h = hub(pts[i]); h.visible = false; g.add(h); segs.push(h); }
   }
   island.add(g);
   return { group: g, segs, glow };
@@ -584,7 +617,7 @@ export function place(type, tile, { restoring = false } = {}) {
   const plan = planModel(type, c);
   if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.source) check.source.usedBy = type; // one machine per spot
-  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorMesh(check.corridor.pts, BUILDINGS[type].pipe) : conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
+  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorMesh(check.corridor.pts, BUILDINGS[type].pipe, check.corridor.join) : conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
 }
