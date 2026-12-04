@@ -9,7 +9,7 @@ import { island } from '../world/island.js';
 import { metal, darkMetal, paintedMetal, composite, soil } from '../world/materials.js';
 import { BASE } from '../world/layout.js';
 import { grid, block, TILE, refreshTile, tileAt } from '../grid.js';
-import { stock, addStock } from './inventory.js';
+import { stock, addStock, capacity } from './inventory.js';
 import { isExplored } from './fog.js';
 import { spots, KINDS, animated } from './resources.js';
 
@@ -48,6 +48,12 @@ export const BUILDINGS = {
     stages: ['laying the floor ring', 'raising the round walls', 'fitting the roof dome'],
     blurb: 'A cosy round home for 2 colonists, joined to the dome by a covered glass corridor. Build it on open, scouted snow near the base.',
     fact: 'A dome is a strong shape: it spreads the weight of snow all the way round, like an igloo. Round homes also have less wall for heat to escape through, so they stay warm.',
+  },
+  storage: {
+    name: 'Storage Depot', icon: '📦', cost: { ice: 14, algae: 2 }, size: 3, pipe: 0xc2cfe0, source: null, buildTime: 14,
+    stages: ['pouring the floor and stacking the first crates', 'raising the arched frame', 'fitting the metal skin, the big door and the store gauges'],
+    blurb: 'A big arched shed. Each one holds 60 more ice, 30 more algae and 8 more glow crystals. Build it on any open, scouted snow.',
+    fact: 'Explorers in Antarctica keep food and fuel in round-roofed sheds like this. The curved roof is strong, and snow slides off it, so a blizzard cannot crush it!',
   },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
@@ -324,6 +330,47 @@ function buildModel(type) {
     put(s2, F + WALL, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), metal, -0.6, F + WALL + 0.6, 0.3);   // little aerial
     put(s2, F + WALL, new THREE.SphereGeometry(0.06, 8, 6), glowMat(0xffd36a), R + 0.12, F + 0.95, 0);      // lamp over the door
     g.userData.stages = stages;
+  } else if (type === 'storage') {
+    // An arched store shed lying east to west, with a roll-up door at the east end, crates by the west end, and three glass
+    // gauges on its south side that fill up with the colony's ice, algae and glow crystals.
+    // Built in three stages: floor, arched frame, then the skin with its door and gauges.
+    g.children[0].scale.set(1.45, 1, 1.45);
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const R = 0.95, L = 2.1, F = 0.2, side = paintedMetal.clone(); side.side = THREE.DoubleSide;
+    const s0 = stage(0.14);                                                                                 // the floor and the first crates
+    put(s0, 0.14, new RoundedBoxGeometry(L + 0.16, F - 0.14 + 0.02, 2 * R + 0.12, 2, 0.02), darkMetal, 0, (F + 0.14) / 2, 0);
+    for (const [z, y, r] of [[0.55, 0, 0.2], [0.18, 0, -0.15], [0.36, 0.26, 0.1]]) {
+      const c = put(s0, 0.14, new RoundedBoxGeometry(0.26, 0.26, 0.26, 2, 0.03), composite, -1.21, 0.27 + y, z); c.rotation.y = r;
+      put(s0, 0.14, new THREE.BoxGeometry(0.27, 0.04, 0.27), metal, -1.21, 0.27 + y, z).rotation.y = r;   // a strap round each crate
+    }
+    const s1 = stage(F);                                                                                    // the arched frame
+    for (let k = 0; k < 5; k++) {
+      const x = -L / 2 + 0.05 + k * (L - 0.1) / 4;
+      put(s1, F, new THREE.TorusGeometry(R + 0.03, 0.035, 6, 24, Math.PI), metal, x, F, 0).rotation.y = Math.PI / 2;
+    }
+    for (const sz of [-1, 1]) put(s1, F, new THREE.BoxGeometry(L, 0.08, 0.08), metal, 0, F + 0.04, sz * (R + 0.03)); // base rails
+    const s2 = stage(F);                                                                                    // the skin, the ends, the door and the gauges
+    const skin = put(s2, F, new THREE.CylinderGeometry(R, R, L, 40, 1, true, 0, Math.PI), side, 0, F, 0);
+    skin.rotation.z = Math.PI / 2;
+    for (const sx of [-1, 1]) { const end = put(s2, F, new THREE.CircleGeometry(R, 32, 0, Math.PI), side, sx * L / 2, F, 0); end.rotation.y = sx * Math.PI / 2; }
+    put(s2, F, new THREE.BoxGeometry(0.05, 0.72, 0.86), darkMetal, L / 2 + 0.02, F + 0.36, 0);               // the roll-up door
+    for (let k = 1; k < 6; k++) put(s2, F, new THREE.BoxGeometry(0.02, 0.025, 0.84), metal, L / 2 + 0.05, F + k * 0.12, 0); // its slats
+    put(s2, F, new THREE.BoxGeometry(0.03, 0.05, 0.6), glowMat(0xc2cfe0), L / 2 + 0.03, F + 0.8, 0);         // light over the door
+    put(s2, F, new THREE.CylinderGeometry(0.1, 0.12, 0.12, 12), darkMetal, -0.4, F + R + 0.03, 0);          // roof vent
+    const gaugeGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false });
+    put(s2, F, new RoundedBoxGeometry(0.9, 0.78, 0.06, 2, 0.02), darkMetal, 0, F + 0.4, R + 0.17);           // the gauge board
+    const gauges = [];
+    [['ice', 0x7fd8ff], ['algae', 0x7dffb0], ['crystal', 0xffd36a]].forEach(([good, hex], k) => {
+      const x = -0.28 + k * 0.28;
+      put(s2, F, new THREE.CylinderGeometry(0.075, 0.075, 0.6, 14), gaugeGlass, x, F + 0.42, R + 0.24).castShadow = false;
+      const geo = new THREE.CylinderGeometry(0.058, 0.058, 0.58, 12); geo.translate(0, 0.29, 0);       // grows up from its foot
+      const fill = put(s2, F, geo, glowMat(hex), x, F + 0.13, R + 0.24); fill.material.emissiveIntensity = 0.8;
+      for (const y of [0.11, 0.73]) put(s2, F, new THREE.CylinderGeometry(0.09, 0.09, 0.04, 14), metal, x, F + y, R + 0.24); // caps
+      gauges.push({ fill, good });
+    });
+    g.userData.stages = stages; g.userData.gauges = gauges;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
@@ -782,6 +829,7 @@ export function updateBuildings(t, dt) {
       u.gem.material.emissiveIntensity = !running ? 0.4 : calling ? 2.2 + Math.sin(t * 9) * 0.8 : 1.2 + Math.sin(t * 2) * 0.3;
       u.waves.forEach((w, i) => { const f = ((t * 0.6 + i / 3) % 1); w.visible = calling; w.position.y = 1.1 + f * 6; w.scale.setScalar(0.5 + f * 2.5); w.material.opacity = 0.6 * (1 - f); });
     }
+    if (u.gauges) for (const gg of u.gauges) gg.fill.scale.y = Math.max(0.03, Math.min(1, stock[gg.good] / capacity(gg.good))); // how full the store is
     if (u.plants && running) for (const pl of u.plants) pl.scale.setScalar(Math.min(1, pl.scale.x + dt * 0.08 * workBoost(p))); // vegetables slowly grow
   }
   for (const r of rings) r.material.opacity = 0.45 + 0.25 * Math.sin(t * 3);
