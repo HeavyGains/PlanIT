@@ -64,6 +64,8 @@ export const MISSIONS = [
     hint: 'Sample a pink Rose Spar crystal to unlock the Radio Dish blueprint, then press Build. It goes up in four steps.' },
   { id: 'welcome', level: 2, text: 'Welcome a new colonist',            goal: 1,  count: () => (roster.length >= 4 ? 1 : 0),
     hint: 'Tap the Radio Dish and press Call a shuttle. When the newcomer steps out of the shuttle, give them a name!' },
+  { id: 'home',    level: 2, text: 'Build a Habitat Pod',               goal: 1,  count: () => built('habitat'),
+    hint: 'Press Build and choose Habitat Pod. It is a home for 2 more colonists, so the Radio Dish can call more people.' },
   { id: 'minerals', level: 2, text: 'Sample all 3 special crystals',    goal: 3,  count: () => mineralsFound(),
     hint: 'Glacia has three special crystals: pink Rose Spar, green Jade Prism, and the big blue ice spires. Each new one you sample unlocks a special building!' },
   { id: 'air2',    level: 2, text: 'Build a second Air Maker',          goal: 2,  count: () => built('airMaker'),

@@ -8,7 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { island } from '../world/island.js';
 import { metal, darkMetal, paintedMetal, composite, soil } from '../world/materials.js';
 import { BASE } from '../world/layout.js';
-import { grid, block, TILE, refreshTile } from '../grid.js';
+import { grid, block, TILE, refreshTile, tileAt } from '../grid.js';
 import { stock, addStock } from './inventory.js';
 import { isExplored } from './fog.js';
 import { spots, KINDS, animated } from './resources.js';
@@ -42,6 +42,12 @@ export const BUILDINGS = {
     name: 'Geothermal Plant', icon: '♨️', cost: { ice: 12, crystal: 1 }, size: 2, pipe: 0xffb46a, source: 'vent',
     blurb: 'Steam from deep underground spins a turbine to make electricity. Build it beside a steam vent.',
     fact: 'Hot rock deep inside the moon boils water into steam. The steam spins a turbine, and the turbine makes electricity. Whole towns in Iceland are powered this way!',
+  },
+  habitat: {
+    name: 'Habitat Pod', icon: '🏠', cost: { ice: 12, algae: 2 }, size: 3, pipe: 0xffd36a, source: null, buildTime: 12, home: 2, corridor: true,
+    stages: ['laying the floor ring', 'raising the round walls', 'fitting the roof dome'],
+    blurb: 'A cosy round home for 2 colonists, joined to the dome by a covered glass corridor. Build it on open, scouted snow near the base.',
+    fact: 'A dome is a strong shape: it spreads the weight of snow all the way round, like an igloo. Round homes also have less wall for heat to escape through, so they stay warm.',
   },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
@@ -286,6 +292,38 @@ function buildModel(type) {
       w.rotation.x = Math.PI / 2; w.visible = false; tilt.add(w); waves.push(w);
     }
     g.userData.stages = stages; g.userData.gem = gem; g.userData.waves = waves; g.userData.aim = aim; g.userData.tilt = tilt;
+  } else if (type === 'habitat') {
+    // A round home: a low ring of wall with round windows, a dome roof, and a door with a step and a lamp.
+    // Built in three stages (floor, walls, roof), each rising from the top of the one before.
+    g.children[0].scale.set(1.45, 1, 1.45);
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const R = 1.25, WALL = 0.95, F = 0.24, warm = glowMat(0xffc878);
+    warm.emissiveIntensity = 0.9;
+    const s0 = stage(0.14);                                                                                // floor ring
+    put(s0, 0.14, new THREE.CylinderGeometry(R + 0.08, R + 0.14, F - 0.14 + 0.02, 32), darkMetal, 0, (F + 0.14) / 2, 0);
+    put(s0, 0.14, new THREE.TorusGeometry(R + 0.11, 0.03, 6, 40), glowMat(0xffd36a), 0, F, 0).rotation.x = Math.PI / 2;
+    put(s0, 0.14, new RoundedBoxGeometry(0.62, 0.08, 0.36, 2, 0.03), metal, R + 0.2, 0.18, 0);          // the door step
+    const s1 = stage(F);                                                                                   // walls
+    const wall = put(s1, F, new THREE.CylinderGeometry(R, R, WALL, 32, 1, true), paintedMetal, 0, F + WALL / 2, 0);
+    wall.material = paintedMetal.clone(); wall.material.side = THREE.DoubleSide;
+    for (let k = 0; k < 5; k++) { // round windows all the way round (not where the door is)
+      const a = Math.PI * 0.4 + k * Math.PI * 0.32, x = Math.cos(a) * (R + 0.01), z = Math.sin(a) * (R + 0.01);
+      const frame = put(s1, F, new THREE.TorusGeometry(0.17, 0.035, 6, 18), darkMetal, x, F + WALL * 0.58, z); frame.rotation.y = -a + Math.PI / 2;
+      const pane = put(s1, F, new THREE.CircleGeometry(0.15, 16), warm, x * 1.002, F + WALL * 0.58, z * 1.002); pane.rotation.y = -a + Math.PI / 2;
+    }
+    put(s1, F, new THREE.BoxGeometry(0.06, 0.7, 0.5), darkMetal, R + 0.02, F + 0.35, 0);                  // the door
+    put(s1, F, new THREE.BoxGeometry(0.03, 0.06, 0.06), glowMat(0x7dffb0), R + 0.06, F + 0.38, 0.17);     // door button
+    put(s1, F, new THREE.TorusGeometry(R + 0.01, 0.04, 6, 40), metal, 0, F + WALL, 0).rotation.x = Math.PI / 2; // top band
+    const s2 = stage(F + WALL);                                                                            // roof dome
+    const roof = put(s2, F + WALL, new THREE.SphereGeometry(R + 0.04, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), paintedMetal, 0, F + WALL, 0);
+    roof.scale.y = 0.62;
+    put(s2, F + WALL, new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), darkMetal, 0, F + WALL + 0.77, 0); // skylight
+    put(s2, F + WALL, new THREE.CircleGeometry(0.19, 14), warm, 0, F + WALL + 0.835, 0).rotation.x = -Math.PI / 2;
+    put(s2, F + WALL, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), metal, -0.6, F + WALL + 0.6, 0.3);   // little aerial
+    put(s2, F + WALL, new THREE.SphereGeometry(0.06, 8, 6), glowMat(0xffd36a), R + 0.12, F + 0.95, 0);      // lamp over the door
+    g.userData.stages = stages;
   } else if (type === 'geothermal') {
     // a squat turbine hall over the vent, a big glowing intake pipe, and a cooling stack that puffs steam
     add(new RoundedBoxGeometry(1.0, 0.9, 1.1, 3, 0.1), paintedMetal, -0.35, 0.6, 0);                                // turbine hall
@@ -348,7 +386,7 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Conduits may share tiles, and prefer to (so pipes join into trunks instead of criss-crossing).
 function routeConduit(footprint) {
   const inFoot = new Set(footprint.map(t => t.i + ',' + t.j));
-  const usable = t => !!t && (t.walk || t.conduit) && !t.reserved && !inFoot.has(t.i + ',' + t.j);
+  const usable = t => !!t && (t.walk || t.conduit || t.corridor) && !t.reserved && !inFoot.has(t.i + ',' + t.j);
   const goals = new Map(); // tile beside a hub -> that hub
   for (const hub of HUBS) {
     // any free tile right up against the hub (the hub itself covers a couple of tiles, so look in a small square round it)
@@ -382,6 +420,229 @@ function routeConduit(footprint) {
   run.hub = goals.get(end); // which hub this conduit plugs into
   return run;
 }
+// ---------- corridors: homes are joined to the dome by covered glass walkways ----------
+// Two spurs leave the dome along straight lines (one north, one west). Every home branches off a spur, or off
+// another home's corridor, with straight runs and square corners. The corridor is worked out while the player is
+// still choosing the spot, shown in the ghost, and a spot is refused if no tidy corridor can reach it.
+// Corridors are built tile by tile: each tile's piece knows which sides it opens onto, so corners, T-junctions and
+// crossings are single glass pieces with the right openings. Bots cannot drive through a corridor, so it may not pass
+// in front of the airlock, and it may not box in any ground.
+const DOME_R = 6.3, AIR_DIR = { x: 0.571, z: 0.821 }; // (the airlock's direction, as in world/colony.js)
+const nearAirlock = t => { const dx = t.x - BASE.x, dz = t.z - BASE.z, d = Math.hypot(dx, dz); return d < 18 && (dx * AIR_DIR.x + dz * AIR_DIR.z) / d > 0.8; };
+const DOORS = [[1, 0, 0], [-1, 0, Math.PI], [0, 1, -Math.PI / 2], [0, -1, Math.PI / 2]]; // door side (di, dj) and the turn of the model that faces its door there
+const SIDES = { E: [1, 0], W: [-1, 0], S: [0, 1], N: [0, -1] };
+const OPP = { E: 'W', W: 'E', S: 'N', N: 'S' };
+const YAW = { E: Math.PI / 2, W: -Math.PI / 2, S: 0, N: Math.PI };          // turns local +z to face that side
+const sideOf = (a, b) => b.i > a.i ? 'E' : b.i < a.i ? 'W' : b.j > a.j ? 'S' : 'N';
+const sideToward = (di, dj) => di > 0 ? 'E' : di < 0 ? 'W' : dj > 0 ? 'S' : 'N';
+const tkey = t => t.i + ',' + t.j;
+export const corridorTiles = new Map(); // tile key -> { tile, links: Map(side -> extra length past the tile edge), holder }
+const SPURS = [{ side: 'N', across: BASE.x + 3.5 }, { side: 'W', across: BASE.z + 4.5 }];
+const SPUR_MAX = 16, BRANCH_MAX = 30;
+const corrUsable = t => !!t && (t.open || t.conduit) && !t.corridor && !t.reserved && !nearAirlock(t);
+// The tiles a spur would run along (built or not), starting just outside the dome, and how far its first piece reaches into the dome.
+function spurPlan(sp) {
+  const [di, dj] = SIDES[sp.side], vertical = sp.side === 'N' || sp.side === 'S';
+  let t = vertical ? tileAt(sp.across, BASE.z) : tileAt(BASE.x, sp.across);
+  while (t && !(corrUsable(t) || corridorTiles.has(tkey(t)))) { // step out across the dome's own ground
+    if (Math.hypot(t.x - BASE.x, t.z - BASE.z) > 8.6) return { tiles: [], ext: 0 }; // something is built in the way
+    t = tileIJ(t.i + di, t.j + dj);
+  }
+  const tiles = [];
+  while (t && tiles.length < SPUR_MAX && (corrUsable(t) || corridorTiles.has(tkey(t)))) { tiles.push(t); t = tileIJ(t.i + di, t.j + dj); }
+  if (!tiles.length) return { tiles, ext: 0 };
+  const off = Math.abs(vertical ? sp.across - BASE.x : sp.across - BASE.z);
+  const inner = Math.abs(vertical ? tiles[0].z - BASE.z : tiles[0].x - BASE.x) - 0.5;
+  return { tiles, ext: Math.max(0.2, inner - Math.sqrt(DOME_R * DOME_R - off * off) + 0.35) };
+}
+// Work out a home's corridor: from its door (the side that gives the shortest one) to a spur or another corridor.
+// Returns { tiles: the new tiles, links, rot } or null. `links` maps tile key -> [[side, ext], ...] for every tile that
+// gains an opening, new ones and ones already built (a built one opens up when the new corridor is finished).
+function routeCorridor(type, tile, footprint) {
+  const n = BUILDINGS[type].size, mid = Math.floor(n / 2);
+  const inFoot = new Set(footprint.map(tkey));
+  const targets = new Map(); // tile key -> { spur plan, index } for spur tiles, or { built: true }
+  const plans = SPURS.map(spurPlan);
+  plans.forEach(p => p.tiles.forEach((t, k) => { if (!inFoot.has(tkey(t))) targets.set(tkey(t), { plan: p, k }); }));
+  for (const k of corridorTiles.keys()) if (!targets.has(k)) targets.set(k, { built: true });
+  let best = null;
+  for (const [si, sj, rot] of DOORS) {
+    const start = tileIJ(si > 0 ? tile.i + n : si < 0 ? tile.i - 1 : tile.i + mid, sj > 0 ? tile.j + n : sj < 0 ? tile.j - 1 : tile.j + mid);
+    if (!start || !(corrUsable(start) || targets.has(tkey(start))) || inFoot.has(tkey(start))) continue;
+    const dist = new Map([[start, 0]]), came = new Map(), open = [start];
+    let end = null;
+    while (open.length) {
+      let bi = 0; for (let q = 1; q < open.length; q++) if (dist.get(open[q]) < dist.get(open[bi])) bi = q;
+      const cur = open.splice(bi, 1)[0];
+      if (targets.has(tkey(cur))) { end = cur; break; }
+      if (dist.get(cur) > BRANCH_MAX) continue;
+      for (const [di, dj] of DIR4) {
+        const nb = tileIJ(cur.i + di, cur.j + dj);
+        if (!nb || inFoot.has(tkey(nb)) || !(corrUsable(nb) || targets.has(tkey(nb)))) continue;
+        const turn = came.has(cur) && sideOf(came.get(cur), cur) !== sideOf(cur, nb) ? 0.8 : 0; // straight runs look tidier
+        const d = dist.get(cur) + 1 + turn;
+        if (d < (dist.get(nb) ?? Infinity)) { dist.set(nb, d); came.set(nb, cur); if (!open.includes(nb)) open.push(nb); }
+      }
+    }
+    if (!end) continue;
+    const path = []; for (let t = end; t; t = came.get(t)) path.unshift(t);
+    const hit = targets.get(tkey(end)), spurTiles = hit.plan ? hit.plan.tiles.slice(0, hit.k + 1) : [];
+    const fresh = [...path, ...spurTiles.slice(0, -1).reverse()].filter((t, i, a) => !corridorTiles.has(tkey(t)) && a.indexOf(t) === i);
+    const cost = dist.get(end) + 0.3 * spurTiles.filter(t => !corridorTiles.has(tkey(t))).length;
+    if (best && cost >= best.cost) continue;
+    const links = new Map(), link = (t, side, ext = 0) => { const k = tkey(t); if (!links.has(k)) links.set(k, []); if (!links.get(k).some(l => l[0] === side)) links.get(k).push([side, ext]); };
+    link(path[0], sideToward(-si, -sj), 0.35);                                     // into the home, through its door
+    for (let i = 1; i < path.length; i++) { link(path[i - 1], sideOf(path[i - 1], path[i])); link(path[i], sideOf(path[i], path[i - 1])); }
+    if (spurTiles.length) {
+      link(spurTiles[0], OPP[SPURS[plans.indexOf(hit.plan)].side], hit.plan.ext); // into the dome
+      for (let i = 1; i < spurTiles.length; i++) { link(spurTiles[i - 1], sideOf(spurTiles[i - 1], spurTiles[i])); link(spurTiles[i], sideOf(spurTiles[i], spurTiles[i - 1])); }
+    }
+    // a built tile only needs the sides it does not have yet
+    for (const [k, l] of links) { const e = corridorTiles.get(k); if (e) { const left = l.filter(([s]) => !e.links.has(s)); if (left.length) links.set(k, left); else links.delete(k); } }
+    best = { tiles: fresh, links, rot, cost };
+  }
+  return best;
+}
+// Would blocking these tiles box in any open ground? (Counts the ground bots can reach from the airlock, before and after.)
+function boxesIn(block) {
+  const blocked = new Set(block.map(tkey)), seen = new Set();
+  const count = skip => {
+    const a = tileAt(BASE.x + AIR_DIR.x * 11.4, BASE.z + AIR_DIR.z * 11.4); if (!a) return 0;
+    const q = [a]; seen.clear(); seen.add(a);
+    while (q.length) { const t = q.pop(); for (const [di, dj] of DIR4) { const nb = tileIJ(t.i + di, t.j + dj); if (nb && nb.walk && !seen.has(nb) && !(skip && blocked.has(tkey(nb)))) { seen.add(nb); q.push(nb); } } }
+    return seen.size;
+  };
+  const before = count(false), after = count(true);
+  return before - after > blocked.size + 2;
+}
+// ---- the corridor pieces ----
+const tubeGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+const corrGlow = new THREE.MeshStandardMaterial({ color: 0xffd36a, emissive: 0xffd36a, emissiveIntensity: 1.0 });
+const C_KNEE = 0.32, C_ARCH = 0.5, C_TALL = 1.7, C_SPRING = 0.12 + C_KNEE, C_LIFT = (C_TALL - C_SPRING) / C_ARCH;
+// Fill a tile's holder with its piece. A straight tile is a run of glass tube. A corner is a curved elbow that sweeps
+// the tube round the bend. A T-junction or crossing is a tube with side branches opening out of it.
+// Every piece meets its neighbours exactly at the tile edge, so the corridor reads as one smooth tube.
+const ELBOW_PHI = { '1,1': Math.PI, '1,-1': Math.PI * 1.5, '-1,1': Math.PI / 2, '-1,-1': 0 }; // where a bend's sweep starts, by its pivot corner
+// The T-junction's glass, made once. In its own frame the main tube runs along x and the branch leaves toward +z.
+// The main tube has a hole cut where the branch joins, and the branch tube is trimmed to end exactly on the main
+// tube's surface, so the two meet along a clean seam with no glass inside the tube.
+let teeGeo = null;
+function teeGlass() {
+  if (teeGeo) return teeGeo;
+  const N = 16, M = 8, HH = C_ARCH * C_LIFT, pos = [], idx = [];
+  const grid = (rows, cols, at) => { // a patch of the surface: (rows+1) x (cols+1) points
+    const base = pos.length / 3;
+    for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) pos.push(...at(i / rows, j / cols));
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const a = base + i * (cols + 1) + j, b = a + cols + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  };
+  const ring = u => { const th = u * Math.PI; return { z: C_ARCH * Math.cos(th), y: C_SPRING + HH * Math.sin(th), x: C_ARCH * Math.cos(th) }; };
+  // main tube, in two strips either side of the hole (on the +z half the hole is as wide as the branch is at that height)
+  for (const side of [-1, 1]) grid(N, M, (u, v) => { const r = ring(u), hole = Math.max(0, r.z); const x = side < 0 ? -0.5 + v * (0.5 - hole) : hole + v * (0.5 - hole); return [x, r.y, r.z]; });
+  // the branch, from the main tube's surface out to the tile edge
+  grid(N, M, (u, v) => { const r = ring(u), z0 = Math.abs(r.z); return [r.x, r.y, z0 + v * (0.5 - z0)]; });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  // the seam where the two tubes meet, as a thin metal frame
+  const pts = []; for (let k = 0; k <= 24; k++) { const r = ring(k / 24); pts.push(new THREE.Vector3(r.x, r.y, Math.abs(r.z))); }
+  teeGeo = { glass: g, seam: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.025, 5, false) };
+  return teeGeo;
+}
+function buildTilePiece(e) {
+  const h = e.holder; while (h.children.length) h.remove(h.children[0]);
+  const sides = [...e.links.keys()], has = s => e.links.has(s);
+  const straight = sides.length === 2 && OPP[sides[0]] === sides[1];
+  const corner = sides.length === 2 && !straight;
+  const arm = side => { const a = new THREE.Group(); a.rotation.y = YAW[side]; h.add(a); return a; };
+  const put = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== tubeGlass; m.receiveShadow = true; parent.add(m); return m; };
+  const rib = (parent, z) => { const r = put(parent, new THREE.TorusGeometry(C_ARCH + 0.01, 0.025, 4, 12, Math.PI), metal, 0, C_SPRING, z); r.scale.y = C_LIFT; return r; };
+  // the parts that reach out past the tile edge, into the dome or into a home
+  for (const s of sides) {
+    const ext = e.links.get(s); if (!(ext > 0)) continue;
+    const a = arm(s);
+    put(a, new THREE.BoxGeometry(1.0, 0.12, ext), darkMetal, 0, 0.06, 0.5 + ext / 2);
+    for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.07, C_KNEE, ext), paintedMetal, sx * 0.5, 0.12 + C_KNEE / 2, 0.5 + ext / 2);
+    const arch = put(a, new THREE.CylinderGeometry(C_ARCH, C_ARCH, ext, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, C_SPRING, 0.5 + ext / 2);
+    arch.rotation.x = -Math.PI / 2; arch.scale.z = C_LIFT;
+    for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.04, 0.03, ext), corrGlow, sx * 0.44, 0.14, 0.5 + ext / 2);
+  }
+  if (corner) {
+    // the bend turns about the tile corner between its two open sides; the tube's centre line is a quarter circle of radius 0.5
+    const sx = has('E') ? 1 : -1, sz = has('S') ? 1 : -1, pivot = new THREE.Group();
+    pivot.position.set(sx * 0.5, 0, sz * 0.5); h.add(pivot);
+    const phi0 = ELBOW_PHI[sx + ',' + sz], Q = Math.PI / 2;
+    const prof = []; // the arch's outline, from the outer wall over the top to the inner corner
+    for (let k = 0; k <= 16; k++) { const th = k / 16 * Math.PI; prof.push(new THREE.Vector2(Math.max(0.001, 0.5 + 0.5 * Math.cos(th)), C_SPRING + C_ARCH * C_LIFT * Math.sin(th))); }
+    put(pivot, new THREE.LatheGeometry(prof, 20, phi0, Q), tubeGlass, 0, 0, 0);                            // curved glass roof
+    put(pivot, new THREE.CylinderGeometry(1.0, 1.0, 0.12, 20, 1, false, phi0, Q), darkMetal, 0, 0.06, 0);    // floor
+    const wall = put(pivot, new THREE.CylinderGeometry(1.0, 1.0, C_KNEE, 20, 1, true, phi0, Q), paintedMetal.clone(), 0, 0.12 + C_KNEE / 2, 0);
+    wall.material.side = THREE.DoubleSide;                                                                  // curved outer wall
+    const strip = put(pivot, new THREE.TorusGeometry(0.94, 0.02, 4, 20, Q), corrGlow, 0, 0.14, 0);          // floor light round the bend
+    strip.rotation.x = -Math.PI / 2; strip.rotation.z = phi0 - Math.PI / 2;
+    const mid = phi0 + Q / 2, r = rib(pivot, 0);                                                            // one rib across the middle of the bend
+    r.position.set(Math.sin(mid) * 0.5, C_SPRING, Math.cos(mid) * 0.5); r.rotation.y = mid + Math.PI / 2;
+    return;
+  }
+  if (sides.length === 3) {
+    // a T-junction: one piece, turned so its branch faces the side that is not part of the through run
+    const branch = sides.find(s => !has(OPP[s])), t = arm(branch), geo = teeGlass();
+    put(t, new THREE.BoxGeometry(1.0, 0.12, 1.0), darkMetal, 0, 0.06, 0);                                  // floor
+    put(t, geo.glass, tubeGlass, 0, 0, 0);
+    put(t, geo.seam, metal, 0, 0, 0);
+    put(t, new THREE.BoxGeometry(1.0, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, -0.5);             // the wall opposite the branch
+    for (const sx of [-1, 1]) {
+      put(t, new THREE.BoxGeometry(0.09, C_KNEE + 0.04, 0.09), metal, sx * 0.5, 0.14 + C_KNEE / 2, 0.5);    // posts either side of the branch
+      rib(t, 0).position.set(sx * 0.5, C_SPRING, 0); t.children[t.children.length - 1].rotation.y = Math.PI / 2; // frames where the run goes on
+    }
+    put(t, new THREE.BoxGeometry(1.0, 0.03, 0.04), corrGlow, 0, 0.14, -0.44);                               // floor light along the closed side
+    for (const sx of [-1, 1]) put(t, new THREE.BoxGeometry(0.04, 0.03, 0.45), corrGlow, sx * 0.44, 0.14, 0.27); // and into the branch
+    return;
+  }
+  put(h, new THREE.BoxGeometry(1.0, 0.12, 1.0), darkMetal, 0, 0.06, 0);                                    // floor
+  for (const s of sides) {                                                                                 // half a tube out to each open side
+    const a = arm(s), z0 = sides.length === 1 ? -0.5 : 0, L = 0.5 - z0;
+    const arch = put(a, new THREE.CylinderGeometry(C_ARCH, C_ARCH, L, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, C_SPRING, (z0 + 0.5) / 2);
+    arch.rotation.x = -Math.PI / 2; arch.scale.z = C_LIFT;
+    if (straight) for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.04, 0.03, 0.5), corrGlow, sx * 0.44, 0.14, 0.25); // floor lights
+  }
+  if (straight) rib(arm(sides[0]), 0);
+  else if (sides.length > 2) put(h, new THREE.TorusGeometry(0.28, 0.03, 6, 24), corrGlow, 0, 0.13, 0).rotation.x = Math.PI / 2; // light ring in a junction's floor
+  for (const s of Object.keys(SIDES)) {
+    if (has(s)) continue;
+    const a = arm(s);
+    if (sides.length > 2) put(a, new THREE.BoxGeometry(1.07, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, 0.5); // the wall along a junction's closed side
+    else if (straight) put(a, new THREE.BoxGeometry(1.0, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, 0.5);    // side walls of a straight run
+    if (sides.length === 1 && has(OPP[s])) { const cap = put(a, new THREE.CircleGeometry(C_ARCH, 20, 0, Math.PI), tubeGlass, 0, C_SPRING, 0.5); cap.scale.y = C_LIFT; rib(a, 0.5); } // a dead end is closed with glass
+  }
+}
+// The pieces of a new home's corridor, in the order the builder lays them (from the home toward the dome).
+function corridorPieces(cor) {
+  const segs = cor.tiles.map(t => addCorridorTile(t, cor.links.get(tkey(t)) || []).holder);
+  return { group: null, segs, glow: new THREE.MeshStandardMaterial() }; // (its own glow, so a paused home never dims the shared corridor lights)
+}
+// a new tile's piece (hidden until the builder lays it)
+function addCorridorTile(t, links) {
+  const holder = new THREE.Group(); holder.position.set(t.x, 0, t.z); holder.visible = false; island.add(holder);
+  const e = { tile: t, links: new Map(links), holder };
+  corridorTiles.set(tkey(t), e); buildTilePiece(e);
+  return e;
+}
+// When a home's corridor is finished, the built tiles it joins open up toward it.
+function openUpJoins(p) {
+  for (const [k, l] of p.corrJoins) { const e = corridorTiles.get(k); if (!e) continue; for (const [s, ext] of l) e.links.set(s, ext); buildTilePiece(e); }
+  p.corrJoins = null;
+}
+// The ghost's corridor: see-through blue pieces along the tiles the corridor would take.
+const previewPool = [];
+export function showCorridorPreview(tiles) {
+  let i = 0;
+  for (const t of tiles || []) {
+    let m = previewPool[i];
+    if (!m) { m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.4, 0.9), planMat); m.renderOrder = 9; island.add(m); previewPool.push(m); }
+    m.position.set(t.x, 0.72, t.z); m.visible = true; i++;
+  }
+  for (; i < previewPool.length; i++) previewPool[i].visible = false;
+}
+export const corridorFor = check => (check && check.ok && check.corridor ? check.corridor.tiles : null);
 // A conduit is drawn as a low casing with a glowing line along the top. Segments are revealed one by one as it is laid.
 const casingMat = new THREE.MeshStandardMaterial({ color: 0x5a6184, roughness: 0.6, metalness: 0.35 });
 const conduitGlows = [];
@@ -434,6 +695,12 @@ export function checkPlace(type, tile) {
     const any = spots.some(s => s.found && s.kind === b.source && !s.usedBy);
     return { ok: false, why: any ? `The ${b.name} has to be close to a ${kind}. Look for the glowing rings.` : `The ${b.name} needs a ${kind}, and you have not found a free one yet. Keep scouting!` };
   }
+  if (b.corridor) {
+    const corridor = routeCorridor(type, tile, footprint);
+    if (!corridor) return { ok: false, why: `The ${b.name} needs a covered corridor to one of the dome's two corridor spurs (north and west), or to another home. None can reach from here: try closer to them, away from the airlock.` };
+    if (boxesIn([...footprint, ...corridor.tiles])) return { ok: false, why: 'Its corridor would wall in some ground, so the bots could not get there. Try a spot nearby.' };
+    return { ok: true, footprint, porch, run: [], corridor, source };
+  }
   const run = routeConduit(footprint);
   if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.' };
   return { ok: true, footprint, porch, run, source };
@@ -447,14 +714,16 @@ export function place(type, tile, { restoring = false } = {}) {
   const c = footprintCentre(type, tile);
   for (const t of check.footprint) { t.open = false; t.walk = false; refreshTile(t); }
   for (const t of check.run) { t.open = false; t.conduit = true; refreshTile(t); }  // still fine to drive over
-  for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); } // the ramp: kept clear, and bots keep off it (colonists step on it to reach the door)
+  for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); }
+  if (check.corridor) for (const t of check.corridor.tiles) { t.open = false; t.walk = false; t.corridor = true; refreshTile(t); } // the walkway: bots go round it
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   if (group.userData.stages) { group.scale.set(1, 1, 1); for (const sg of group.userData.stages) { sg.scale.y = 0.02; sg.visible = false; } }
   island.add(group);
   const plan = planModel(type, c);
+  if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.source) check.source.usedBy = type; // one machine per spot
-  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: conduitMesh(check.run, c, BUILDINGS[type].pipe), state: 'planned', progress: 0, run: check.run, source: check.source };
+  const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
   placed.push(site);
   return site;
 }
@@ -497,6 +766,7 @@ export function updateBuildings(t, dt) {
   const working = p => p.state === 'done' && p.powered !== false; // built, and has power
   for (const s of spinners) if (placed.some(p => p.group === s.owner && working(p))) s.mesh.rotation[s.axis || 'y'] += s.speed * dt;
   for (const p of placed) {
+    if (p.corrJoins && p.state === 'done') openUpJoins(p);
     const u = p.group.userData, running = working(p);
     if (u.steam) u.steam.visible = running;
     if (u.lamp) u.lamp.visible = running;
