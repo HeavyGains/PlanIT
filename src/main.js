@@ -172,52 +172,98 @@ function showGhost(tile) {
 // special buildings unlock when their crystal has been sampled (in test mode they are always open)
 const isUnlocked = b => !b.unlock || TEST_MODE || !!(progress.samples && progress.samples.count[b.unlock]);
 const HAULER_COST = { ice: 10, crystal: 1 }; // a glow crystal for its little computer
+// The build menu is tiered: a short column of groups beside the Build button, and the group you pick flies out
+// beside it with its buildings. Every group holds only a few, so nothing ever needs scrolling.
+const CATS = [
+  { key: 'life',    name: 'Life support',    icon: '💧', note: 'water, air and food', types: ['waterStation', 'airMaker', 'greenhouse'] },
+  { key: 'power',   name: 'Power',           icon: '⚡', note: 'electricity',         types: ['solar', 'geothermal'] },
+  { key: 'colony',  name: 'Colony',          icon: '🏠', note: 'homes and storage',   types: ['habitat', 'storage'] },
+  { key: 'special', name: 'Special',         icon: '✨', note: 'crystal blueprints',  types: [] },
+  { key: 'bots',    name: 'Bots',            icon: '🤖', note: 'helpers',             types: ['hauler'] },
+];
+// special buildings (unlocked by a crystal) go in their own group, and anything new and unsorted joins Homes & storage
+for (const [type, b] of Object.entries(BUILDINGS)) {
+  if (CATS.some(c => c.types.includes(type))) continue;
+  CATS.find(c => c.key === (b.unlock ? 'special' : 'colony')).types.push(type);
+}
+let openCat = null; // the group whose buildings are showing (remembered while the menu is closed)
+let shownCat = null; // the group drawn last time, so the flyout only slides in when it changes
+const costHtml = cost => Object.entries(cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
+// one building's card, or null when it cannot be built any more
+function cardFor(type) {
+  if (type === 'hauler') return haulerCard();
+  const b = BUILDINGS[type];
+  if (b.limit && placed.filter(p => p.type === type).length >= b.limit) return null; // only one of these, and it is already up
+  if (!isUnlocked(b)) { // a special building: shown locked, saying which crystal sample unlocks it
+    const m = MINERALS[b.unlock], card = document.createElement('button'); card.type = 'button'; card.className = 'card locked';
+    card.innerHTML = `<span class="pic" aria-hidden="true">🔒</span><span class="txt"><b>${b.name}</b><small>Bring home a sample of ${m.name} ${m.icon} to unlock its blueprint.</small></span>`;
+    card.onclick = () => say(`The ${b.name} blueprint is locked. Tap a ${m.look} and a hauler bot will fetch a sample of ${m.name}. That unlocks it!`, 9);
+    return card;
+  }
+  const ok = canAfford(type);
+  const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
+  card.innerHTML = `<span class="pic" aria-hidden="true">${b.icon}</span><span class="txt"><b>${b.name}</b><small>${b.blurb}</small><span class="costs">${costHtml(b.cost)}</span></span>`;
+  card.onclick = () => {
+    if (!canAfford(type)) {
+      // say exactly what is missing and where it comes from
+      const short = Object.entries(b.cost).filter(([good, n]) => stock[good] < n);
+      const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
+      const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (press Haul, then tap ${where[good]})`);
+      say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
+    }
+    placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
+    say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.` : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
+  };
+  return card;
+}
+// a new hauler bot: not placed on the map, it rolls out of the airlock to its own parking spot
+function haulerCard() {
+  if (haulers.length >= MAX_HAULERS) return null;
+  const cost = HAULER_COST, ok = Object.entries(cost).every(([g, n]) => stock[g] >= n);
+  const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
+  card.innerHTML = `<span class="pic" aria-hidden="true">🚜</span><span class="txt"><b>Hauler Bot</b><small>Another bot for carrying things home, so more trips can run at once. You have ${haulers.length} of ${MAX_HAULERS}.</small><span class="costs">${costHtml(cost)}</span></span>`;
+  card.onclick = () => {
+    if (!ok) {
+      const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
+      const parts = Object.entries(cost).filter(([g, n]) => stock[g] < n).map(([g, n]) => `${n - stock[g]} more ${GOODS[g].label.toLowerCase()} (press Haul, then tap ${where[g]})`);
+      say(`Not enough yet for a Hauler Bot. You need ${parts.join(' and ')}.`, 10); return;
+    }
+    for (const [g, n] of Object.entries(cost)) addStock(g, -n);
+    addHauler();
+    buildMenu.hidden = true; syncBuild(); syncHaul();
+    say(`A new hauler bot rolls out of the airlock! You now have ${haulers.length} hauler bots.`, 7);
+  };
+  return card;
+}
+const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 function renderBuildMenu() {
   buildMenu.innerHTML = '';
-  for (const [type, b] of Object.entries(BUILDINGS)) {
-    if (b.limit && placed.filter(p => p.type === type).length >= b.limit) continue; // only one of these, and it is already up
-    if (!isUnlocked(b)) { // a special building: shown locked, saying which crystal sample unlocks it
-      const m = MINERALS[b.unlock], card = document.createElement('button'); card.type = 'button'; card.className = 'card locked';
-      card.innerHTML = `<span class="pic" aria-hidden="true">🔒</span><span class="txt"><b>${b.name}</b><small>Special building. Bring home a sample of ${m.name} ${m.icon} to unlock its blueprint.</small></span>`;
-      card.onclick = () => say(`The ${b.name} blueprint is locked. Tap a ${m.look} and a hauler bot will fetch a sample of ${m.name}. That unlocks it!`, 9);
-      buildMenu.append(card); continue;
-    }
-    const ok = canAfford(type);
-    const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
-    const costs = Object.entries(b.cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
-    card.innerHTML = `<span class="pic" aria-hidden="true">${b.icon}</span><span class="txt"><b>${b.name}</b><small>${b.blurb}</small><span class="costs">${costs}</span></span>`;
-    card.onclick = () => {
-      if (!canAfford(type)) {
-        // say exactly what is missing and where it comes from
-        const short = Object.entries(b.cost).filter(([good, n]) => stock[good] < n);
-        const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
-        const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (press Haul, then tap ${where[good]})`);
-        say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
-      }
-      placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
-      say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.` : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
-    };
-    buildMenu.append(card);
+  const cats = document.createElement('div'); cats.className = 'cats';
+  const fly = document.createElement('div'); fly.className = 'fly';
+  const groups = CATS.map(c => ({ ...c, cards: c.types.map(cardFor).filter(Boolean) })).filter(c => c.cards.length);
+  if (!groups.some(c => c.key === openCat)) openCat = null;
+  for (const c of groups) {
+    const ready = c.cards.filter(el => !el.classList.contains('short') && !el.classList.contains('locked')).length;
+    const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'cat' + (c.key === openCat ? ' open' : '');
+    tab.setAttribute('aria-expanded', c.key === openCat);
+    tab.innerHTML = `<span class="pic" aria-hidden="true">${c.icon}</span><span class="txt"><b>${c.name}</b><small>${ready ? ready + ' ready to build' : c.note}</small></span><span class="arrow" aria-hidden="true">‹</span>`;
+    const show = () => { if (openCat !== c.key) { openCat = c.key; renderBuildMenu(); } };
+    tab.onclick = () => { if (openCat === c.key && !canHover) { openCat = null; renderBuildMenu(); } else show(); };
+    if (canHover) tab.onmouseenter = show;
+    cats.append(tab);
+    if (c.key === openCat) { fly.append(...c.cards); fly.dataset.row = groups.indexOf(c); }
   }
-  // a new hauler bot: not placed on the map, it rolls out of the airlock to its own parking spot
-  if (haulers.length < MAX_HAULERS) {
-    const cost = HAULER_COST, ok = Object.entries(cost).every(([g, n]) => stock[g] >= n);
-    const card = document.createElement('button'); card.type = 'button'; card.className = 'card' + (ok ? '' : ' short');
-    const costs = Object.entries(cost).map(([good, n]) => `<span class="cost${stock[good] >= n ? '' : ' lacking'}">${GOODS[good].icon} ${TEST_MODE ? n : stock[good] + '/' + n}</span>`).join('');
-    card.innerHTML = `<span class="pic" aria-hidden="true">🚜</span><span class="txt"><b>Hauler Bot</b><small>Another bot for carrying things home, so more trips can run at once. You have ${haulers.length} of ${MAX_HAULERS}.</small><span class="costs">${costs}</span></span>`;
-    card.onclick = () => {
-      if (!ok) {
-        const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
-        const parts = Object.entries(cost).filter(([g, n]) => stock[g] < n).map(([g, n]) => `${n - stock[g]} more ${GOODS[g].label.toLowerCase()} (press Haul, then tap ${where[g]})`);
-        say(`Not enough yet for a Hauler Bot. You need ${parts.join(' and ')}.`, 10); return;
-      }
-      for (const [g, n] of Object.entries(cost)) addStock(g, -n);
-      addHauler();
-      buildMenu.hidden = true; syncBuild(); syncHaul();
-      say(`A new hauler bot rolls out of the airlock! You now have ${haulers.length} hauler bots.`, 7);
-    };
-    buildMenu.append(card);
-  }
+  fly.hidden = !openCat;
+  if (openCat !== shownCat) fly.classList.add('anim');
+  shownCat = openCat;
+  buildMenu.append(fly, cats);
+  // the flyout lines up with its group, but never runs off the top of the screen
+  if (openCat) requestAnimationFrame(() => {
+    const tab = cats.querySelector('.cat.open'); if (!tab) return;
+    const menuBottom = buildMenu.getBoundingClientRect().bottom, tabBottom = tab.getBoundingClientRect().bottom;
+    const room = menuBottom - fly.offsetHeight - 70;            // how far up it may go before it meets the counters
+    fly.style.marginBottom = Math.max(0, Math.min(menuBottom - tabBottom, room)) + 'px';
+  });
 }
 function syncBuild() {
   buildBtn.textContent = placing ? 'Cancel' : buildMenu.hidden ? 'Build' : 'Close';
@@ -229,10 +275,11 @@ buildBtn.onclick = () => {
   if (choosing) setChoosing(false);
   if (hauling) setHauling(false);
   buildMenu.hidden = !buildMenu.hidden;
-  if (!buildMenu.hidden) renderBuildMenu();
+  if (!buildMenu.hidden) { shownCat = null; renderBuildMenu(); }
   syncBuild();
 };
 onStockChange(() => { if (!buildMenu.hidden) renderBuildMenu(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !buildMenu.hidden) { buildMenu.hidden = true; syncBuild(); } });
 function placeAt(tile) {
   const check = showGhost(tile), b = BUILDINGS[placing];
   if (!check.ok) { armed = null; say(check.why, 5); return; }
