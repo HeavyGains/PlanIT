@@ -81,6 +81,9 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 }
 #stock .good .icon { font-size: 1.05rem; line-height: 1; }
 #stock .good.bump { transform: scale(1.18); border-color: var(--amber); }
+#stock .good .cap { font-size: 0.72rem; color: var(--ink-dim); margin-left: -4px; align-self: flex-end; padding-bottom: 1px; }
+#stock .good.full { border-color: #ffb46a; }
+#stock .good.full .cap { color: #ffb46a; }
 #toast { top: calc(env(safe-area-inset-top, 0px) + 66px); }
 @media (max-width: 900px) {
   .chip { max-width: 50%; }

@@ -26,7 +26,7 @@ import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
 import { roster, addColonist, nextSpecialty, arrivalsDue, START_CREW, SPECIALTIES, NAME_IDEAS } from './game/colonists.js';
 import { arrival, startArrival, newcomerGoesIn, updateShuttle } from './world/shuttle.js';
-import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE } from './game/inventory.js';
+import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE, capacity, isFull, countDepots } from './game/inventory.js';
 import { updateFog } from './game/fog.js';
 import { spots, KINDS, foundCount, updateResources, setSteamScale } from './game/resources.js';
 import { shards, sparkles } from './world/ambient.js';
@@ -133,13 +133,24 @@ scout.onChange = state => {
 const stockBar = document.getElementById('stock'), stockCount = {};
 for (const [good, g] of Object.entries(GOODS)) {
   const el = document.createElement('div'); el.className = 'good'; el.title = g.label;
-  el.innerHTML = `<span class="icon" aria-hidden="true">${g.icon}</span><span class="n" aria-label="${g.label}">${TEST_MODE ? '∞' : 0}</span>`;
+  el.innerHTML = `<span class="icon" aria-hidden="true">${g.icon}</span><span class="n" aria-label="${g.label}">${TEST_MODE ? '∞' : 0}</span><span class="cap"></span>`;
   stockBar.append(el); stockCount[good] = el;
 }
+countDepots(() => placed.filter(p => p.type === 'storage' && p.state === 'done').length);
+// each counter shows how much is in store and how much fits; it turns amber when that store is full
+function showCount(good) {
+  const el = stockCount[good];
+  el.querySelector('.n').textContent = TEST_MODE ? '∞' : stock[good];
+  el.querySelector('.cap').textContent = TEST_MODE ? '' : '/' + capacity(good);
+  el.classList.toggle('full', isFull(good));
+  el.title = TEST_MODE ? GOODS[good].label : `${GOODS[good].label}: ${stock[good]} of ${capacity(good)}${isFull(good) ? ' (full! build a Storage Depot)' : ''}`;
+}
+const fullMsg = good => `The store has no room for more ${GOODS[good].label.toLowerCase()} (it holds ${capacity(good)}). Build a Storage Depot to hold more!`;
 onStockChange(good => {
-  const el = stockCount[good]; el.querySelector('.n').textContent = TEST_MODE ? '∞' : stock[good];
-  el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 450);
+  showCount(good);
+  const el = stockCount[good]; el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 450);
 });
+for (const good of Object.keys(GOODS)) showCount(good);
 // ---------- building ----------
 const buildBtn = document.getElementById('build'), buildMenu = document.getElementById('buildMenu');
 let placing = null;        // the building type being placed, or null
@@ -522,7 +533,7 @@ loadGame().then(({ loaded, unfinished }) => {
 });
 
 crew.onStage = (site, k) => { const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
-crew.onDone = site => say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
+crew.onDone = site => site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
 // Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.
@@ -629,6 +640,7 @@ function addHaulStop(tile) {
   if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
   const i = haulStops.indexOf(spot);
   if (i >= 0) { haulStops.splice(i, 1); drawHaulMarks(); syncHaul(); return; } // tap again to take it off
+  if (isFull(goodFor(spot.kind))) { say(fullMsg(goodFor(spot.kind)), 8); return; }
   const from = haulStops.length ? haulStops[haulStops.length - 1] : haulerAt();
   if (!haulerCanReach(from, spot)) { say('The hauler bot cannot reach that spot.', 4); return; }
   haulStops.push(spot); drawHaulMarks(); syncHaul();
@@ -654,15 +666,19 @@ function collectFrom(tile) {
   const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
   if (!spot) return;
   if (!goodFor(spot.kind)) { say(`There is nothing to carry from a ${KINDS[spot.kind].name.toLowerCase()}. Build a Geothermal Plant beside it to make power.`, 6); return; }
+  if (isFull(goodFor(spot.kind))) { say(fullMsg(goodFor(spot.kind)), 8); return; }
   if (!canHaul()) { say(haulers.length > 1 ? 'All the hauler bots are busy. Wait until one is home again.' : 'The hauler bot is busy. Wait until it is home again.', 4); return; }
   setHauling(true, spot);
 }
 work.onChange = () => syncHaul();
 work.onTripDone = cargo => {
-  const sum = {};
-  for (const c of cargo) if (c.good) sum[c.good] = (sum[c.good] || 0) + c.amount;
+  const sum = {}, left = {};
+  for (const c of cargo) if (c.good) { const k = c.kept ?? c.amount; sum[c.good] = (sum[c.good] || 0) + k; if (k < c.amount) left[c.good] = (left[c.good] || 0) + c.amount - k; }
   if (!Object.keys(sum).length) return; // a science trip: the sample has its own message
-  say('Delivered! ' + Object.entries(sum).map(([g, n]) => `+${n} ${GOODS[g].label} ${GOODS[g].icon}`).join('  '), 6);
+  const got = Object.entries(sum).filter(([, n]) => n > 0).map(([g, n]) => `+${n} ${GOODS[g].label} ${GOODS[g].icon}`).join('  ');
+  const lost = Object.keys(left);
+  if (!lost.length) { say('Delivered! ' + got, 6); return; }
+  say(`${got ? 'Delivered! ' + got + '. ' : ''}The store is full, so ${lost.map(g => left[g] + ' ' + GOODS[g].label.toLowerCase()).join(' and ')} had to be left behind. Build a Storage Depot to hold more!`, 10);
 };
 syncHaul();
 

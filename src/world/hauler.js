@@ -145,7 +145,7 @@ function updateOne(h, t, dt) {
       showLoad(h, 0);
       for (const c of h.cargo) {
         if (c.sample) { work.onSample && work.onSample(c.sample, h); continue; }
-        addStock(c.good, c.amount); work.onDeliver && work.onDeliver(c.good, c.amount, c.spot, h);
+        c.kept = addStock(c.good, c.amount); work.onDeliver && work.onDeliver(c.good, c.amount, c.spot, h);
       }
       const cargo = h.cargo; h.cargo = []; h.route = [];
       setState(h, 'idle');
