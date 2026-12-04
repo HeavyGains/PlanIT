@@ -100,37 +100,55 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 /* Build: second action button, and the menu of buildings that opens beside it */
 #build { background: linear-gradient(180deg, #a8f5d8, #49d3b0); border-color: #dffff4; box-shadow: 0 6px 22px rgba(70, 220, 180, 0.4); }
 #buildMenu[hidden] { display: none; }
+/* tiered: a column of groups beside the Build button, with the open group's buildings flying out to its left. No scrolling. */
 #buildMenu {
-  position: fixed; right: calc(max(16px, env(safe-area-inset-right, 0px)) + 150px); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px + 0px);
-  display: flex; flex-direction: column; gap: 8px; width: min(330px, calc(100% - 190px));
-  /* never taller than the space between the counters at the top and the buttons at the bottom; scroll the rest */
-  max-height: calc(100vh - 74px - 76px); max-height: calc(100dvh - env(safe-area-inset-bottom, 0px) - 74px - 76px);
-  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
-  padding-right: 4px; scrollbar-width: thin; scrollbar-color: rgba(190, 220, 255, 0.4) transparent;
+  position: fixed; right: calc(max(16px, env(safe-area-inset-right, 0px)) + 150px); bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+  display: flex; align-items: flex-end; gap: 10px;
 }
-#buildMenu .card { flex-shrink: 0; }
-/* short screens (a tablet held sideways): slimmer cards so more fit */
+#buildMenu .cats { display: flex; flex-direction: column; gap: 6px; width: 196px; }
+#buildMenu .fly { display: flex; flex-direction: column; gap: 8px; width: 300px; }
+#buildMenu .fly.anim { animation: flyIn 0.18s ease-out; }
+#buildMenu .fly[hidden] { display: none; }
+@keyframes flyIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+#buildMenu .card, #buildMenu .cat {
+  display: flex; gap: 12px; align-items: center; text-align: left; cursor: pointer; color: var(--ink);
+  background: rgba(10, 30, 45, 0.86); border: 1px solid var(--edge); border-radius: 16px; padding: 9px 13px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-family: var(--font-body);
+}
+#buildMenu .cat { padding: 8px 11px; gap: 10px; border-radius: 14px; }
+#buildMenu .cat .txt { flex: 1; }
+#buildMenu .cat .arrow { color: var(--ink-dim); font: 600 1.3rem var(--font-display); line-height: 1; transition: transform 0.15s; }
+#buildMenu .cat.open { border-color: var(--amber); background: rgba(40, 52, 50, 0.92); }
+#buildMenu .cat.open .arrow { color: var(--amber); transform: translateX(-3px); }
+#buildMenu .card:hover, #buildMenu .cat:hover { border-color: var(--amber); }
+#buildMenu .card:focus-visible, #buildMenu .cat:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#buildMenu .card.short { opacity: 0.72; }
+#buildMenu .card.locked { opacity: 0.6; border-style: dashed; }
+#buildMenu .pic { font-size: 1.8rem; line-height: 1; }
+#buildMenu .cat .pic { font-size: 1.4rem; }
+#buildMenu .txt { display: flex; flex-direction: column; gap: 3px; }
+#buildMenu b { font: 600 1.02rem var(--font-display); }
+#buildMenu .cat b { font-size: 0.95rem; }
+#buildMenu small { color: var(--ink-dim); font-size: 0.8rem; }
+#buildMenu .cat small { font-size: 0.72rem; }
+#buildMenu .costs { display: flex; gap: 8px; font-weight: 600; font-size: 0.86rem; margin-top: 2px; }
+/* short screens (a tablet held sideways): slimmer cards */
 @media (max-height: 820px) {
   #buildMenu .card { padding: 7px 12px; gap: 10px; }
   #buildMenu .pic { font-size: 1.5rem; }
   #buildMenu small { font-size: 0.74rem; }
 }
-#buildMenu .card {
-  display: flex; gap: 12px; align-items: center; text-align: left; cursor: pointer; color: var(--ink);
-  background: rgba(10, 30, 45, 0.82); border: 1px solid var(--edge); border-radius: 16px; padding: 10px 14px;
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-family: var(--font-body);
+/* phones: the groups become a row of tabs above the buttons, and the open group's buildings stack above the tabs */
+@media (max-width: 640px) {
+  #buildMenu { right: 16px; left: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 384px); flex-direction: column; align-items: stretch; }
+  #buildMenu .cats { flex-direction: row; width: auto; }
+  #buildMenu .cat { flex: 1; flex-direction: column; gap: 2px; padding: 7px 2px; justify-content: center; }
+  #buildMenu .cat .txt small, #buildMenu .cat .arrow { display: none; }
+  #buildMenu .cat b { font-size: 0.66rem; text-align: center; }
+  #buildMenu .fly { width: auto; margin-bottom: 0 !important; }
+  #buildMenu .card small { display: none; }
 }
-#buildMenu .card:hover { border-color: var(--amber); }
-#buildMenu .card:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-#buildMenu .card.short { opacity: 0.72; }
-#buildMenu .card.locked { opacity: 0.6; border-style: dashed; }
-#buildMenu .pic { font-size: 1.9rem; line-height: 1; }
-#buildMenu .txt { display: flex; flex-direction: column; gap: 3px; }
-#buildMenu b { font: 600 1.02rem var(--font-display); }
-#buildMenu small { color: var(--ink-dim); font-size: 0.8rem; }
-#buildMenu .costs { display: flex; gap: 8px; font-weight: 600; font-size: 0.86rem; margin-top: 2px; }
 #buildMenu .cost.lacking { color: #ffb08a; }
-@media (max-width: 640px) { #buildMenu { right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 330px); width: calc(100% - 32px); max-height: calc(100dvh - 330px - 100px); } }
 /* keep the found-spots label from spilling over the build menu: it sits above the buttons, no wider than they are */
 .scout span { max-width: 132px; text-align: center; white-space: normal; line-height: 1.25; border-radius: 12px; }
 /* air, water and power meters: bottom left, above the camera buttons */
