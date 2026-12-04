@@ -523,6 +523,30 @@ const C_KNEE = 0.32, C_ARCH = 0.5, C_TALL = 1.7, C_SPRING = 0.12 + C_KNEE, C_LIF
 // the tube round the bend. A T-junction or crossing is a tube with side branches opening out of it.
 // Every piece meets its neighbours exactly at the tile edge, so the corridor reads as one smooth tube.
 const ELBOW_PHI = { '1,1': Math.PI, '1,-1': Math.PI * 1.5, '-1,1': Math.PI / 2, '-1,-1': 0 }; // where a bend's sweep starts, by its pivot corner
+// The T-junction's glass, made once. In its own frame the main tube runs along x and the branch leaves toward +z.
+// The main tube has a hole cut where the branch joins, and the branch tube is trimmed to end exactly on the main
+// tube's surface, so the two meet along a clean seam with no glass inside the tube.
+let teeGeo = null;
+function teeGlass() {
+  if (teeGeo) return teeGeo;
+  const N = 16, M = 8, HH = C_ARCH * C_LIFT, pos = [], idx = [];
+  const grid = (rows, cols, at) => { // a patch of the surface: (rows+1) x (cols+1) points
+    const base = pos.length / 3;
+    for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) pos.push(...at(i / rows, j / cols));
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const a = base + i * (cols + 1) + j, b = a + cols + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  };
+  const ring = u => { const th = u * Math.PI; return { z: C_ARCH * Math.cos(th), y: C_SPRING + HH * Math.sin(th), x: C_ARCH * Math.cos(th) }; };
+  // main tube, in two strips either side of the hole (on the +z half the hole is as wide as the branch is at that height)
+  for (const side of [-1, 1]) grid(N, M, (u, v) => { const r = ring(u), hole = Math.max(0, r.z); const x = side < 0 ? -0.5 + v * (0.5 - hole) : hole + v * (0.5 - hole); return [x, r.y, r.z]; });
+  // the branch, from the main tube's surface out to the tile edge
+  grid(N, M, (u, v) => { const r = ring(u), z0 = Math.abs(r.z); return [r.x, r.y, z0 + v * (0.5 - z0)]; });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  // the seam where the two tubes meet, as a thin metal frame
+  const pts = []; for (let k = 0; k <= 24; k++) { const r = ring(k / 24); pts.push(new THREE.Vector3(r.x, r.y, Math.abs(r.z))); }
+  teeGeo = { glass: g, seam: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.025, 5, false) };
+  return teeGeo;
+}
 function buildTilePiece(e) {
   const h = e.holder; while (h.children.length) h.remove(h.children[0]);
   const sides = [...e.links.keys()], has = s => e.links.has(s);
@@ -556,6 +580,21 @@ function buildTilePiece(e) {
     strip.rotation.x = -Math.PI / 2; strip.rotation.z = phi0 - Math.PI / 2;
     const mid = phi0 + Q / 2, r = rib(pivot, 0);                                                            // one rib across the middle of the bend
     r.position.set(Math.sin(mid) * 0.5, C_SPRING, Math.cos(mid) * 0.5); r.rotation.y = mid + Math.PI / 2;
+    return;
+  }
+  if (sides.length === 3) {
+    // a T-junction: one piece, turned so its branch faces the side that is not part of the through run
+    const branch = sides.find(s => !has(OPP[s])), t = arm(branch), geo = teeGlass();
+    put(t, new THREE.BoxGeometry(1.0, 0.12, 1.0), darkMetal, 0, 0.06, 0);                                  // floor
+    put(t, geo.glass, tubeGlass, 0, 0, 0);
+    put(t, geo.seam, metal, 0, 0, 0);
+    put(t, new THREE.BoxGeometry(1.0, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, -0.5);             // the wall opposite the branch
+    for (const sx of [-1, 1]) {
+      put(t, new THREE.BoxGeometry(0.09, C_KNEE + 0.04, 0.09), metal, sx * 0.5, 0.14 + C_KNEE / 2, 0.5);    // posts either side of the branch
+      rib(t, 0).position.set(sx * 0.5, C_SPRING, 0); t.children[t.children.length - 1].rotation.y = Math.PI / 2; // frames where the run goes on
+    }
+    put(t, new THREE.BoxGeometry(1.0, 0.03, 0.04), corrGlow, 0, 0.14, -0.44);                               // floor light along the closed side
+    for (const sx of [-1, 1]) put(t, new THREE.BoxGeometry(0.04, 0.03, 0.45), corrGlow, sx * 0.44, 0.14, 0.27); // and into the branch
     return;
   }
   put(h, new THREE.BoxGeometry(1.0, 0.12, 1.0), darkMetal, 0, 0.06, 0);                                    // floor
