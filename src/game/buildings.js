@@ -519,39 +519,60 @@ function boxesIn(block) {
 const tubeGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 const corrGlow = new THREE.MeshStandardMaterial({ color: 0xffd36a, emissive: 0xffd36a, emissiveIntensity: 1.0 });
 const C_KNEE = 0.32, C_ARCH = 0.5, C_TALL = 1.7, C_SPRING = 0.12 + C_KNEE, C_LIFT = (C_TALL - C_SPRING) / C_ARCH;
-// Fill a tile's holder with its piece: a floor, glass arches out to every open side (they cross in a corner or a
-// junction, like a vaulted ceiling), low walls and glass end panels on the closed sides, ribs and floor lights.
+// Fill a tile's holder with its piece. A straight tile is a run of glass tube. A corner is a curved elbow that sweeps
+// the tube round the bend. A T-junction or crossing is a tube with side branches opening out of it.
+// Every piece meets its neighbours exactly at the tile edge, so the corridor reads as one smooth tube.
+const ELBOW_PHI = { '1,1': Math.PI, '1,-1': Math.PI * 1.5, '-1,1': Math.PI / 2, '-1,-1': 0 }; // where a bend's sweep starts, by its pivot corner
 function buildTilePiece(e) {
   const h = e.holder; while (h.children.length) h.remove(h.children[0]);
   const sides = [...e.links.keys()], has = s => e.links.has(s);
   const straight = sides.length === 2 && OPP[sides[0]] === sides[1];
+  const corner = sides.length === 2 && !straight;
   const arm = side => { const a = new THREE.Group(); a.rotation.y = YAW[side]; h.add(a); return a; };
   const put = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = mat !== tubeGlass; m.receiveShadow = true; parent.add(m); return m; };
-  const rib = (parent, z) => { const r = put(parent, new THREE.TorusGeometry(C_ARCH + 0.01, 0.025, 4, 12, Math.PI), metal, 0, C_SPRING, z); r.scale.y = C_LIFT; };
-  put(h, new THREE.BoxGeometry(1.0, 0.12, 1.0), darkMetal, 0, 0.06, 0);                                    // floor
+  const rib = (parent, z) => { const r = put(parent, new THREE.TorusGeometry(C_ARCH + 0.01, 0.025, 4, 12, Math.PI), metal, 0, C_SPRING, z); r.scale.y = C_LIFT; return r; };
+  // the parts that reach out past the tile edge, into the dome or into a home
   for (const s of sides) {
-    const a = arm(s), ext = e.links.get(s);
-    const crosses = sides.some(o => o !== s && o !== OPP[s]);
-    const z0 = crosses || sides.length === 1 ? -0.5 : 0, z1 = 0.5 + ext, L = z1 - z0;
-    const arch = put(a, new THREE.CylinderGeometry(C_ARCH, C_ARCH, L, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, C_SPRING, (z0 + z1) / 2);
-    arch.rotation.x = -Math.PI / 2; arch.scale.z = C_LIFT;                                                // glass roof
-    if (ext > 0) {                                                                                         // the part that reaches into the dome or the home
-      put(a, new THREE.BoxGeometry(1.0, 0.12, ext), darkMetal, 0, 0.06, 0.5 + ext / 2);
-      for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.07, C_KNEE, ext), paintedMetal, sx * 0.5, 0.12 + C_KNEE / 2, 0.5 + ext / 2);
-    }
-    if (straight) for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.04, 0.03, 0.5 + ext), corrGlow, sx * 0.44, 0.14, (0.5 + ext) / 2); // floor lights
-    if (!straight) rib(a, 0.5);                                                                            // a frame at each opening of a junction
+    const ext = e.links.get(s); if (!(ext > 0)) continue;
+    const a = arm(s);
+    put(a, new THREE.BoxGeometry(1.0, 0.12, ext), darkMetal, 0, 0.06, 0.5 + ext / 2);
+    for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.07, C_KNEE, ext), paintedMetal, sx * 0.5, 0.12 + C_KNEE / 2, 0.5 + ext / 2);
+    const arch = put(a, new THREE.CylinderGeometry(C_ARCH, C_ARCH, ext, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, C_SPRING, 0.5 + ext / 2);
+    arch.rotation.x = -Math.PI / 2; arch.scale.z = C_LIFT;
+    for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.04, 0.03, ext), corrGlow, sx * 0.44, 0.14, 0.5 + ext / 2);
+  }
+  if (corner) {
+    // the bend turns about the tile corner between its two open sides; the tube's centre line is a quarter circle of radius 0.5
+    const sx = has('E') ? 1 : -1, sz = has('S') ? 1 : -1, pivot = new THREE.Group();
+    pivot.position.set(sx * 0.5, 0, sz * 0.5); h.add(pivot);
+    const phi0 = ELBOW_PHI[sx + ',' + sz], Q = Math.PI / 2;
+    const prof = []; // the arch's outline, from the outer wall over the top to the inner corner
+    for (let k = 0; k <= 16; k++) { const th = k / 16 * Math.PI; prof.push(new THREE.Vector2(Math.max(0.001, 0.5 + 0.5 * Math.cos(th)), C_SPRING + C_ARCH * C_LIFT * Math.sin(th))); }
+    put(pivot, new THREE.LatheGeometry(prof, 20, phi0, Q), tubeGlass, 0, 0, 0);                            // curved glass roof
+    put(pivot, new THREE.CylinderGeometry(1.0, 1.0, 0.12, 20, 1, false, phi0, Q), darkMetal, 0, 0.06, 0);    // floor
+    const wall = put(pivot, new THREE.CylinderGeometry(1.0, 1.0, C_KNEE, 20, 1, true, phi0, Q), paintedMetal.clone(), 0, 0.12 + C_KNEE / 2, 0);
+    wall.material.side = THREE.DoubleSide;                                                                  // curved outer wall
+    const strip = put(pivot, new THREE.TorusGeometry(0.94, 0.02, 4, 20, Q), corrGlow, 0, 0.14, 0);          // floor light round the bend
+    strip.rotation.x = -Math.PI / 2; strip.rotation.z = phi0 - Math.PI / 2;
+    const mid = phi0 + Q / 2, r = rib(pivot, 0);                                                            // one rib across the middle of the bend
+    r.position.set(Math.sin(mid) * 0.5, C_SPRING, Math.cos(mid) * 0.5); r.rotation.y = mid + Math.PI / 2;
+    return;
+  }
+  put(h, new THREE.BoxGeometry(1.0, 0.12, 1.0), darkMetal, 0, 0.06, 0);                                    // floor
+  for (const s of sides) {                                                                                 // half a tube out to each open side
+    const a = arm(s), z0 = sides.length === 1 ? -0.5 : 0, L = 0.5 - z0;
+    const arch = put(a, new THREE.CylinderGeometry(C_ARCH, C_ARCH, L, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, C_SPRING, (z0 + 0.5) / 2);
+    arch.rotation.x = -Math.PI / 2; arch.scale.z = C_LIFT;
+    if (straight) for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.04, 0.03, 0.5), corrGlow, sx * 0.44, 0.14, 0.25); // floor lights
   }
   if (straight) rib(arm(sides[0]), 0);
-  if (!straight) put(h, new THREE.TorusGeometry(0.28, 0.03, 6, 24), corrGlow, 0, 0.13, 0).rotation.x = Math.PI / 2; // light ring in a junction's floor
+  else if (sides.length > 2) put(h, new THREE.TorusGeometry(0.28, 0.03, 6, 24), corrGlow, 0, 0.13, 0).rotation.x = Math.PI / 2; // light ring in a junction's floor
   for (const s of Object.keys(SIDES)) {
     if (has(s)) continue;
     const a = arm(s);
-    put(a, new THREE.BoxGeometry(1.07, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, 0.5);              // low wall on a closed side
-    if (has(OPP[s])) {                                                                                     // an arch ends here: close it with glass
-      const cap = put(a, new THREE.CircleGeometry(C_ARCH, 20, 0, Math.PI), tubeGlass, 0, C_SPRING, 0.5); cap.scale.y = C_LIFT;
-      rib(a, 0.5);
-    }
+    if (sides.length > 2) put(a, new THREE.BoxGeometry(1.07, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, 0.5); // the wall along a junction's closed side
+    else if (straight) put(a, new THREE.BoxGeometry(1.0, C_KNEE, 0.07), paintedMetal, 0, 0.12 + C_KNEE / 2, 0.5);    // side walls of a straight run
+    if (sides.length === 1 && has(OPP[s])) { const cap = put(a, new THREE.CircleGeometry(C_ARCH, 20, 0, Math.PI), tubeGlass, 0, C_SPRING, 0.5); cap.scale.y = C_LIFT; rib(a, 0.5); } // a dead end is closed with glass
   }
 }
 // The pieces of a new home's corridor, in the order the builder lays them (from the home toward the dome).
