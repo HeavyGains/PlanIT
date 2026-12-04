@@ -16,7 +16,7 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
-import { BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
+import { showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
@@ -150,11 +150,12 @@ canvas.addEventListener('pointerdown', e => { lastPointer = e.pointerType; });
 const ghost = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.32, depthWrite: false }));
 ghost.visible = false; ghost.renderOrder = 9; island.add(ghost);
 function showGhost(tile) {
-  if (!placing || !tile) { ghost.visible = false; return null; }
+  if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); return null; }
   const check = checkPlace(placing, tile), c = footprintCentre(placing, tile);
   const n = BUILDINGS[placing].size / 2;
   ghost.position.set(c.x, 0.76, c.z); ghost.scale.set(n, 1, n); ghost.visible = true;
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
+  showCorridorPreview(corridorFor(check)); // a home shows the corridor it would get
   return check;
 }
 // special buildings unlock when their crystal has been sampled (in test mode they are always open)
@@ -211,7 +212,7 @@ function syncBuild() {
   buildBtn.textContent = placing ? 'Cancel' : buildMenu.hidden ? 'Build' : 'Close';
   buildBtn.classList.toggle('choosing', !!placing);
 }
-function stopPlacing() { placing = null; armed = null; ghost.visible = false; showSourceRings(null); syncBuild(); }
+function stopPlacing() { placing = null; armed = null; ghost.visible = false; showCorridorPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
   if (placing) { stopPlacing(); toast.hidden = true; return; }
   if (choosing) setChoosing(false);
