@@ -59,7 +59,7 @@ export const BUILDINGS = {
     name: 'Canteen', icon: '🍲', cost: { ice: 16, algae: 4 }, size: 4, pipe: 0xffb27a, source: null, buildTime: 16, corridor: true, limit: 1,
     door: -0.5, // its door is half a metre off the middle of its front wall (in the model's own frame), so the corridor meets it there
     stages: ['laying the deck and setting out the kitchen and tables', 'raising the walls, the windows and the door', 'fitting the curved roof and the kitchen chimney'],
-    blurb: 'A kitchen and dining hall, joined to the dome by a covered corridor. Hot meals of Greenhouse vegetables make every worker 20% faster.',
+    blurb: 'A kitchen and dining hall, joined to the dome by a covered corridor. A colonist cooks hot meals of Greenhouse vegetables that make every worker 20% faster.',
     fact: 'Astronauts on the International Space Station float round a table to share their meals, because eating together keeps a crew happy and working as a team. Their salt and pepper are liquids: sprinkled grains would float away and get into eyes and machines!',
   },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
@@ -80,15 +80,19 @@ export const JOBS = {
   airMaker:     { best: ['botanist'],              does: 'looks after the algae', to: 'look after the algae' },
   waterStation: { best: ['geologist', 'engineer'], does: 'runs the ice melter',  to: 'run the ice melter' },
   geothermal:   { best: ['engineer', 'geologist'], does: 'runs the turbine',     to: 'run the turbine' },
+  canteen:      { best: ['medic', 'botanist'],     does: 'cooks the meals',      to: 'cook the meals' },
 };
 export const BOOST = { any: 1.25, best: 1.5 };
 export const isBestFit = (type, specialty) => !!JOBS[type] && JOBS[type].best.includes(specialty);
 // How much faster a building works with its worker: 1 with nobody, 1.25 with anyone, 1.5 with the right specialty.
 // A running Canteen with a Greenhouse to cook from feeds the crew, and a well-fed worker does MEAL more on top.
-export const MEAL = 0.2;
+export const MEAL = 0.2, MEAL_BEST = 0.3; // a Medic or a Botanist knows what makes a healthy meal
 const isRunning = type => placed.some(p => p.type === type && p.state === 'done' && p.powered !== false);
-export const mealsServed = () => isRunning('canteen') && isRunning('greenhouse');
-export const workBoost = p => !p.worker ? 1 : (isBestFit(p.type, p.worker.specialty) ? BOOST.best : BOOST.any) + (mealsServed() ? MEAL : 0);
+// Meals need a cook at work in the Canteen, and vegetables from a running Greenhouse.
+export const canteenCook = () => { const c = placed.find(p => p.type === 'canteen' && p.state === 'done' && p.powered !== false); return c && c.worker ? c.worker : null; };
+export const mealsServed = () => !!canteenCook() && isRunning('greenhouse');
+export const mealBonus = () => { const cook = canteenCook(); return cook && isRunning('greenhouse') ? (isBestFit('canteen', cook.specialty) ? MEAL_BEST : MEAL) : 0; };
+export const workBoost = p => !p.worker ? 1 : p.type === 'canteen' ? 1 : (isBestFit(p.type, p.worker.specialty) ? BOOST.best : BOOST.any) + mealBonus();
 export const siteKey = p => p.tile.i + ',' + p.tile.j;
 // The building standing on this tile, if any.
 export function buildingAt(tile) {
@@ -381,7 +385,8 @@ function buildModel(type) {
     const roofAt = z => E0 + RISE * Math.sqrt(1 - (z / RR) ** 2);      // the roof's height above a point inside
     const DZ = BUILDINGS.canteen.door, DW = 0.36, DS = 0.38, DH = 1.0;   // door: half width, straight sides, rounded top (1.38 m clear)
     const lamp = new THREE.Group(); lamp.visible = false; g.add(lamp);    // lights and stove rings: on only while it is running
-    const lampPut = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); lamp.add(m); return m; };
+    const lampPut = (geo, mat, x, y, z, to = lamp) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); to.add(m); return m; };
+    const hobs = new THREE.Group(); hobs.visible = false; g.add(hobs); g.userData.hobs = hobs; // the stove: on only while the cook is cooking
     const tableTop = new THREE.MeshStandardMaterial({ color: 0xeef0f6, emissive: 0xffd2a0, emissiveIntensity: 0.14, roughness: 0.4, metalness: 0.1 });
     const seatMat = new THREE.MeshStandardMaterial({ color: 0x46588c, emissive: 0x1c2440, emissiveIntensity: 0.5, roughness: 0.5, metalness: 0.3 });
     const foods = [0x7fd36a, 0xffa04a, 0xffe07a, 0xff7a8a].map(hex => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.25, roughness: 0.7 }));
@@ -402,14 +407,14 @@ function buildModel(type) {
     put(s0, 0.14, new THREE.BoxGeometry(0.38, 0.012, 0.56), darkMetal, KX, F + 0.546, 0.78);                           // the stove top
     for (const z of [0.65, 0.92]) {
       put(s0, 0.14, new THREE.CylinderGeometry(0.075, 0.06, 0.1, 14), [metal, foods[z > 0.8 ? 1 : 0], darkMetal], KX, F + 0.61, z); // a pot of soup on each ring
-      lampPut(new THREE.TorusGeometry(0.085, 0.012, 4, 18), glowMat(0xff7a3a), KX, F + 0.555, z).rotation.x = Math.PI / 2;      // the hot ring under it
+      lampPut(new THREE.TorusGeometry(0.085, 0.012, 4, 18), glowMat(0xff7a3a), KX, F + 0.555, z, hobs).rotation.x = Math.PI / 2;      // the hot ring under it
     }
     for (const [z, k] of [[-0.75, 0], [-0.45, 2], [-0.15, 3]]) {                                                        // trays of food ready to serve
       put(s0, 0.14, new THREE.BoxGeometry(0.3, 0.02, 0.22), metal, KX + 0.04, F + 0.55, z);
       put(s0, 0.14, new THREE.BoxGeometry(0.24, 0.03, 0.16), foods[k], KX + 0.04, F + 0.565, z);
     }
     // the long table and its two benches (along x, on the +z side, leaving a walkway in from the door)
-    const TX = 0.2, TZ = 0.6;
+    const TX = 0.35, TZ = 0.6; // (room at its kitchen end for the cook to stand at the stove)
     put(s0, 0.14, new RoundedBoxGeometry(1.8, 0.04, 0.5, 2, 0.015), tableTop, TX, F + 0.48, TZ);
     for (const [dx, dz] of [[-0.8, -0.18], [-0.8, 0.18], [0.8, -0.18], [0.8, 0.18]]) put(s0, 0.14, new THREE.CylinderGeometry(0.025, 0.025, 0.46, 8), darkMetal, TX + dx, F + 0.23, TZ + dz);
     for (const bz of [TZ - 0.42, TZ + 0.42]) {
@@ -464,17 +469,20 @@ function buildModel(type) {
     wall(2 * (B - T) - 0.004, -Math.PI / 2, -(A - T / 2), 0, [WIN(0, 0.7, 0.85, 0.45)]);       // back wall, a window over the counter
     wall(2 * A, 0, 0, B - T / 2, [WIN(-0.95), WIN(0.15), WIN(1.1)]);
     wall(2 * A, Math.PI, 0, -(B - T / 2), [WIN(-1.05), WIN(0), WIN(1.05)]);
-    // the door: a solid metal hatch filling the doorway, with a porthole and a handle on each side, and a trim round it
+    // the door: a solid metal hatch filling the doorway, with a porthole and a handle on each side, and a trim round it.
+    // It slides sideways into the thick wall (a pocket door) to let the cook through.
     {
       const { add2 } = front, X = -DZ;
+      const dg = new THREE.Group(); front.wg.add(dg); g.userData.pocket = dg;
+      const addD = (...a) => { const m = add2(...a); dg.add(m); return m; };
       const ds = new THREE.Shape(); ds.moveTo(X + DW - 0.015, 0.005); doorEdge(ds, X, DW, DS, DH, 0.015);
-      add2(extrude(ds, 0.06), canteenDoor, 0, 0, 0);
-      for (const y of [0.3, 0.62]) add2(new THREE.BoxGeometry(2 * DW - 0.08, 0.05, 0.08), darkMetal, X, y, 0); // two bars across it, both sides
+      addD(extrude(ds, 0.06), canteenDoor, 0, 0, 0);
+      for (const y of [0.3, 0.62]) addD(new THREE.BoxGeometry(2 * DW - 0.08, 0.05, 0.08), darkMetal, X, y, 0); // two bars across it, both sides
       const port = glowMat(0xffd9a0); port.emissiveIntensity = 0.6;
       for (const sz of [-1, 1]) {
-        const c = add2(new THREE.CircleGeometry(0.085, 18), port, X, 1.0, sz * 0.031); if (sz < 0) c.rotation.y = Math.PI;
-        add2(new THREE.TorusGeometry(0.095, 0.018, 6, 20), darkMetal, X, 1.0, sz * 0.034);
-        add2(new THREE.BoxGeometry(0.035, 0.22, 0.035), darkMetal, X + 0.24, 0.72, sz * 0.05);
+        const c = addD(new THREE.CircleGeometry(0.085, 18), port, X, 1.0, sz * 0.031); if (sz < 0) c.rotation.y = Math.PI;
+        addD(new THREE.TorusGeometry(0.095, 0.018, 6, 20), darkMetal, X, 1.0, sz * 0.034);
+        addD(new THREE.BoxGeometry(0.035, 0.22, 0.035), darkMetal, X + 0.24, 0.72, sz * 0.05);
         const trim = new THREE.Shape(); trim.moveTo(X - DW - 0.06, 0); trim.lineTo(X - DW - 0.06, DS);
         trim.absellipse(X, DS, DW + 0.06, DH + 0.06, Math.PI, 0, true); trim.lineTo(X + DW + 0.06, 0); trim.lineTo(X + DW, 0); trim.lineTo(X + DW, DS);
         trim.absellipse(X, DS, DW, DH, 0, Math.PI, false); trim.lineTo(X - DW, 0); trim.lineTo(X - DW - 0.06, 0);
@@ -780,6 +788,77 @@ function teeGlass() {
   teeGeo = { glass: g, seam: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.025, 5, false) };
   return teeGeo;
 }
+// Where a corridor meets the dome it ends in a doorway: a short metal frame fitted round the end of the tube, with an
+// open arched hatchway (1.38 m clear) into the stairs down from the dome's raised floor, dark inside. Colonists walk
+// between the dome and the corridors through it.
+const VEST_R = 6.26, VEST_D = 0.5, HATCH = { w: 0.36, s: 0.38, h: 1.0 }; // the frame stands just clear of the dome's foot ring
+const hatchDark = new THREE.MeshBasicMaterial({ color: 0x0b0f1c });
+let vestGeo = null;
+function vestibuleParts() {
+  if (vestGeo) return vestGeo;
+  const HH = C_ARCH * C_LIFT, F = 0.12, { w, s, h } = HATCH;
+  const doorway = (p, inset = 0) => { p.moveTo(w - inset, F); p.lineTo(w - inset, F + s); p.absellipse(0, F + s, w - inset, h - inset, 0, Math.PI, false); p.lineTo(-w + inset, F); p.lineTo(w - inset, F); return p; };
+  const outline = new THREE.Shape(); outline.moveTo(-0.55, 0); outline.lineTo(0.55, 0); outline.lineTo(0.55, C_SPRING);
+  outline.absellipse(0, C_SPRING, 0.55, HH + 0.05, 0, Math.PI, false); outline.lineTo(-0.55, 0);
+  outline.holes.push(doorway(new THREE.Path()));
+  const trim = new THREE.Shape(); trim.moveTo(-w - 0.06, F); trim.lineTo(-w - 0.06, F + s); trim.absellipse(0, F + s, w + 0.06, h + 0.06, Math.PI, 0, true);
+  trim.lineTo(w + 0.06, F); trim.lineTo(w, F); trim.lineTo(w, F + s); trim.absellipse(0, F + s, w, h, 0, Math.PI, false); trim.lineTo(-w, F); trim.lineTo(-w - 0.06, F);
+  vestGeo = {
+    body: new THREE.ExtrudeGeometry(outline, { depth: VEST_D, bevelEnabled: false, curveSegments: 14 }),
+    back: new THREE.ShapeGeometry(doorway(new THREE.Shape()), 14),
+    trim: new THREE.ExtrudeGeometry(trim, { depth: 0.03, bevelEnabled: false, curveSegments: 14 }),
+  };
+  return vestGeo;
+}
+// The side of this corridor tile that opens into the dome, if any.
+function domeSide(e) {
+  for (const [s, ext] of e.links) {
+    if (!(ext > 0)) continue;
+    const [di, dj] = SIDES[s];
+    if (Math.hypot(e.tile.x + di * (0.5 + ext) - BASE.x, e.tile.z + dj * (0.5 + ext) - BASE.z) < DOME_R + 0.2) return s;
+  }
+  return null;
+}
+// How far from the tile's centre (toward side s) the dome doorway's front stands.
+function vestibuleZ(t, s) {
+  const [di, dj] = SIDES[s], dx = BASE.x - t.x, dz = BASE.z - t.z;
+  const ax = dx * di + dz * dj, off = Math.abs(dx * dj - dz * di);
+  return ax - Math.sqrt(VEST_R * VEST_R - off * off);
+}
+// The Canteen cook's walk: out of the dome through a corridor doorway, along the built corridors, in through the
+// Canteen's door, and up to the stove. Points carry their floor height (y). Returns null if the corridors are not built.
+export function canteenRoute(site) {
+  const r = site.group.rotation.y, c = Math.cos(r), sn = Math.sin(r), A = 1.75, DZ = BUILDINGS.canteen.door;
+  const W = (lx, lz, y) => ({ x: site.x + lx * c + lz * sn, z: site.z - lx * sn + lz * c, y });
+  const at = W(2.5, DZ), first = corridorTiles.get(Math.floor(at.x / TILE) + ',' + Math.floor(at.z / TILE));
+  if (!first || !first.holder.visible) return null;
+  const came = new Map([[first, null]]), q = [first];
+  let end = null;
+  while (q.length) { // breadth-first along the built corridor to a tile that opens into the dome
+    const e = q.shift();
+    if (domeSide(e)) { end = e; break; }
+    for (const s of e.links.keys()) {
+      const [di, dj] = SIDES[s], nb = corridorTiles.get((e.tile.i + di) + ',' + (e.tile.j + dj));
+      if (!nb || came.has(nb) || !nb.holder.visible || !nb.links.has(OPP[s])) continue;
+      came.set(nb, e); q.push(nb);
+    }
+  }
+  if (!end) return null;
+  const s = domeSide(end), [di, dj] = SIDES[s], zf = vestibuleZ(end.tile, s);
+  const along = (z, y) => ({ x: end.tile.x + di * z, z: end.tile.z + dj * z, y });
+  const route = [along(zf + VEST_D + 0.35, -0.4), along(zf + VEST_D - 0.05, 0.12), along(zf - 0.2, 0.12)]; // up the stairs, out of the doorway
+  for (let e = end; e; e = came.get(e)) {
+    const ls = [...e.links.keys()], corner = ls.length === 2 && OPP[ls[0]] !== ls[1];
+    if (e === end && zf - 0.2 < 0.1) continue; // (the doorway stands right at this tile's middle)
+    if (corner) { // round the bend, along the middle of the curved tube
+      const sx = e.links.has('E') ? 1 : -1, sz = e.links.has('S') ? 1 : -1, k = 0.5 - Math.SQRT1_2 * 0.5;
+      route.push({ x: e.tile.x + sx * k, z: e.tile.z + sz * k, y: 0.12 });
+    } else route.push({ x: e.tile.x, z: e.tile.z, y: 0.12 });
+  }
+  route.push(W(1.9, DZ, 0.12), W(1.55, DZ, 0.22), W(1.15, DZ, 0.22), W(-0.92, DZ, 0.22), W(-0.92, 0.72, 0.22)); // through the door, to the stove
+  for (const p of route) p.inside = true;
+  return { route, facing: Math.atan2(-c, sn), door: W(A, DZ) };
+}
 function buildTilePiece(e) {
   const h = e.holder; while (h.children.length) h.remove(h.children[0]);
   const sides = [...e.links.keys()], has = s => e.links.has(s);
@@ -796,6 +875,13 @@ function buildTilePiece(e) {
     for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.07, C_KNEE, ext), paintedMetal, sx * 0.5, 0.12 + C_KNEE / 2, 0.5 + ext / 2);
     const arch = put(a, new THREE.CylinderGeometry(C_ARCH, C_ARCH, ext, 16, 1, true, -Math.PI / 2, Math.PI), tubeGlass, 0, C_SPRING, 0.5 + ext / 2);
     arch.rotation.x = -Math.PI / 2; arch.scale.z = C_LIFT;
+    if (domeSide(e) === s) { // the doorway into the dome
+      const v = vestibuleParts(), zf = vestibuleZ(e.tile, s);
+      put(a, v.body, paintedMetal, 0, 0, zf);
+      put(a, v.trim, darkMetal, 0, 0, zf - 0.03);
+      put(a, v.back, hatchDark, 0, 0, zf + VEST_D - 0.01).rotation.y = Math.PI;
+      put(a, new THREE.BoxGeometry(0.05, 0.08, 0.02), glowMat(0x7dffb0), 0.45, 0.75, zf - 0.01);
+    }
     for (const sx of [-1, 1]) put(a, new THREE.BoxGeometry(0.04, 0.03, ext), corrGlow, sx * 0.44, 0.14, 0.5 + ext / 2);
   }
   if (corner) {
@@ -1001,8 +1087,15 @@ export function updateBuildings(t, dt) {
   for (const p of placed) {
     if (p.corrJoins && p.state === 'done') openUpJoins(p);
     const u = p.group.userData, running = working(p);
-    if (u.steam) u.steam.visible = running;
+    const cooking = running && !!p.worker; // (the Canteen's stove and chimney only work while its cook is at the stove)
+    if (u.steam) u.steam.visible = u.hobs ? cooking : running;
+    if (u.hobs) u.hobs.visible = cooking;
     if (u.lamp) u.lamp.visible = running;
+    if (u.pocket) { // the Canteen's door slides into its wall while someone walks through
+      const gap = p.doorOpen - p.doorShown;
+      p.doorShown += Math.sign(gap) * Math.min(Math.abs(gap), dt * 1.8);
+      u.pocket.position.x = -0.72 * p.doorShown;
+    }
     if (u.door) { // the sliding door eases toward open or shut
       const gap = p.doorOpen - p.doorShown;
       p.doorShown += Math.sign(gap) * Math.min(Math.abs(gap), dt * 1.6);
