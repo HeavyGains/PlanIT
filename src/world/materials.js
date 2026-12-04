@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeRand } from '../core.js';
 
 // ---------- small painted textures (drawn in code, no image files) ----------
-function canvasTexture(w, h, draw, repeatX = 1, repeatY = 1) {
+export function canvasTexture(w, h, draw, repeatX = 1, repeatY = 1) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   draw(cv.getContext('2d'), w, h, makeRand(w * 31 + h));
   const tex = new THREE.CanvasTexture(cv);

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { island } from '../world/island.js';
-import { metal, darkMetal, paintedMetal, composite, soil } from '../world/materials.js';
+import { metal, darkMetal, paintedMetal, composite, soil, deck, canvasTexture } from '../world/materials.js';
 import { BASE } from '../world/layout.js';
 import { grid, block, TILE, refreshTile, tileAt } from '../grid.js';
 import { stock, addStock, capacity } from './inventory.js';
@@ -55,6 +55,13 @@ export const BUILDINGS = {
     blurb: 'A big arched shed. Each one holds 60 more ice, 30 more algae and 8 more glow crystals. Build it on any open, scouted snow.',
     fact: 'Explorers in Antarctica keep food and fuel in round-roofed sheds like this. The curved roof is strong, and snow slides off it, so a blizzard cannot crush it!',
   },
+  canteen: {
+    name: 'Canteen', icon: '🍲', cost: { ice: 16, algae: 4 }, size: 4, pipe: 0xffb27a, source: null, buildTime: 16, corridor: true, limit: 1,
+    door: -0.5, // its door is half a metre off the middle of its front wall (in the model's own frame), so the corridor meets it there
+    stages: ['laying the deck and setting out the kitchen and tables', 'raising the walls, the windows and the door', 'fitting the curved roof and the kitchen chimney'],
+    blurb: 'A kitchen and dining hall, joined to the dome by a covered corridor. Hot meals of Greenhouse vegetables make every worker 20% faster.',
+    fact: 'Astronauts on the International Space Station float round a table to share their meals, because eating together keeps a crew happy and working as a team. Their salt and pepper are liquids: sprinkled grains would float away and get into eyes and machines!',
+  },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
     name: 'Radio Dish', icon: '📡', cost: { ice: 16, crystal: 1 }, size: 3, pipe: 0xff7fb0, source: null,
@@ -77,7 +84,11 @@ export const JOBS = {
 export const BOOST = { any: 1.25, best: 1.5 };
 export const isBestFit = (type, specialty) => !!JOBS[type] && JOBS[type].best.includes(specialty);
 // How much faster a building works with its worker: 1 with nobody, 1.25 with anyone, 1.5 with the right specialty.
-export const workBoost = p => !p.worker ? 1 : isBestFit(p.type, p.worker.specialty) ? BOOST.best : BOOST.any;
+// A running Canteen with a Greenhouse to cook from feeds the crew, and a well-fed worker does MEAL more on top.
+export const MEAL = 0.2;
+const isRunning = type => placed.some(p => p.type === type && p.state === 'done' && p.powered !== false);
+export const mealsServed = () => isRunning('canteen') && isRunning('greenhouse');
+export const workBoost = p => !p.worker ? 1 : (isBestFit(p.type, p.worker.specialty) ? BOOST.best : BOOST.any) + (mealsServed() ? MEAL : 0);
 export const siteKey = p => p.tile.i + ',' + p.tile.j;
 // The building standing on this tile, if any.
 export function buildingAt(tile) {
@@ -138,6 +149,32 @@ const solarMat = (() => {
   for (let j = 0; j <= 3; j++) { cx.beginPath(); cx.moveTo(0, j * 32); cx.lineTo(128, j * 32); cx.stroke(); }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.5, emissive: 0x1a2a66, emissiveIntensity: 0.5 });
+})();
+// the Canteen's floor (cool grey deck plating), its blue-grey door, its standing-seam metal roof, and its sign
+const canteenFloor = deck.clone(); canteenFloor.emissive = new THREE.Color(0x2a3050); canteenFloor.emissiveIntensity = 0.35;
+const canteenDoor = paintedMetal.clone(); canteenDoor.color = new THREE.Color(0x6f7daa);
+const canteenRoof = new THREE.MeshStandardMaterial({ color: 0x8592bd, roughness: 0.5, metalness: 0.45, side: THREE.DoubleSide, map: canvasTexture(256, 256, (c, w, h, rnd) => {
+  c.fillStyle = '#d6dbea'; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 1400; i++) { const v = rnd() < 0.5 ? 255 : 120; c.fillStyle = `rgba(${v},${v},${v + 15},${0.04 + rnd() * 0.06})`; c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 2); }
+  for (let k = 0; k < 8; k++) { // the raised seams between the roof sheets
+    const y = k * 32 + 16;
+    c.fillStyle = 'rgba(40,44,70,0.55)'; c.fillRect(0, y - 2, w, 3);
+    c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(0, y + 1, w, 1);
+  }
+}) });
+const canteenSign = (() => {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 140;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#1a2140'; c.fillRect(0, 0, 512, 140);
+  c.strokeStyle = '#ffb27a'; c.lineWidth = 6; c.strokeRect(8, 8, 496, 124);
+  c.fillStyle = '#ffd9a0'; c.font = 'bold 68px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('CANTEEN', 304, 74);
+  c.strokeStyle = '#ffd9a0'; c.lineWidth = 7; c.lineCap = 'round'; // a little fork and spoon
+  for (const x of [42, 54, 66]) { c.beginPath(); c.moveTo(x, 34); c.lineTo(x, 62); c.stroke(); }
+  c.beginPath(); c.moveTo(42, 62); c.quadraticCurveTo(54, 76, 66, 62); c.stroke(); c.beginPath(); c.moveTo(54, 70); c.lineTo(54, 110); c.stroke();
+  c.beginPath(); c.ellipse(94, 50, 11, 17, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(94, 64); c.lineTo(94, 110); c.stroke();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55, roughness: 0.4 });
 })();
 // a straight bar from point a to point b (for lattice masts and frames)
 function strut(a, b, r, mat) {
@@ -330,6 +367,154 @@ function buildModel(type) {
     put(s2, F + WALL, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 6), metal, -0.6, F + WALL + 0.6, 0.3);   // little aerial
     put(s2, F + WALL, new THREE.SphereGeometry(0.06, 8, 6), glowMat(0xffd36a), R + 0.12, F + 0.95, 0);      // lamp over the door
     g.userData.stages = stages;
+  } else if (type === 'canteen') {
+    // A dining hall with its kitchen at the back (-x). The glass corridor plugs into a hatch-shaped door in the front wall (+x),
+    // half a metre toward -z (BUILDINGS.canteen.door). Long walls with windows, a curved metal roof, a chimney that steams
+    // while the cooks are working, and inside: a serving counter with a stove, a long table with benches, and a small table.
+    // Built in three stages: the deck and furniture, then the walls, then the roof. Sizes are real metres (astronauts are 1.25 m).
+    g.children[0].scale.set(2.05, 1, 2.05);
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const A = 1.75, B = 1.6, T = 0.16, F = 0.22, H = 1.65, E = F + H, RISE = 0.6, RR = B + 0.08;
+    const E0 = E - RISE * Math.sqrt(1 - (B / RR) ** 2);                 // where the roof springs from, so it meets the wall tops exactly
+    const roofAt = z => E0 + RISE * Math.sqrt(1 - (z / RR) ** 2);      // the roof's height above a point inside
+    const DZ = BUILDINGS.canteen.door, DW = 0.36, DS = 0.38, DH = 1.0;   // door: half width, straight sides, rounded top (1.38 m clear)
+    const lamp = new THREE.Group(); lamp.visible = false; g.add(lamp);    // lights and stove rings: on only while it is running
+    const lampPut = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); lamp.add(m); return m; };
+    const tableTop = new THREE.MeshStandardMaterial({ color: 0xeef0f6, emissive: 0xffd2a0, emissiveIntensity: 0.14, roughness: 0.4, metalness: 0.1 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x46588c, emissive: 0x1c2440, emissiveIntensity: 0.5, roughness: 0.5, metalness: 0.3 });
+    const foods = [0x7fd36a, 0xffa04a, 0xffe07a, 0xff7a8a].map(hex => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.25, roughness: 0.7 }));
+    const plate = (sg, x, z, k) => { // a plate with a bowl of something on it, and a cup
+      put(sg, 0.14, new THREE.CylinderGeometry(0.075, 0.06, 0.012, 14), composite, x, F + 0.506, z);
+      put(sg, 0.14, new THREE.SphereGeometry(0.045, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), foods[k % 4], x, F + 0.512, z).scale.y = 0.6;
+      put(sg, 0.14, new THREE.CylinderGeometry(0.022, 0.018, 0.06, 10), metal, x + 0.1, F + 0.53, z);
+    };
+    // ---- stage 1: the deck, the kitchen and the furniture ----
+    const s0 = stage(0.14);
+    put(s0, 0.14, new THREE.BoxGeometry(2 * A + 0.06, F - 0.14, 2 * B + 0.06), [darkMetal, darkMetal, canteenFloor, darkMetal, darkMetal, darkMetal], 0, (F + 0.14) / 2, 0);
+    put(s0, 0.14, new THREE.BoxGeometry(0.1, F - 0.121, 2 * DW + 0.08), metal, A + 0.08, (F + 0.121) / 2, DZ);         // step down to the corridor floor
+    const KX = -A + T + 0.23;                                                                                          // kitchen counter along the back wall
+    put(s0, 0.14, new RoundedBoxGeometry(0.44, 0.5, 2.4, 2, 0.02), paintedMetal, KX, F + 0.25, 0);
+    put(s0, 0.14, new THREE.BoxGeometry(0.5, 0.04, 2.46), tableTop, KX + 0.02, F + 0.52, 0);
+    for (const z of [-0.9, -0.3, 0.3]) put(s0, 0.14, new THREE.BoxGeometry(0.01, 0.4, 0.52), darkMetal, KX + 0.225, F + 0.25, z); // cupboard doors
+    for (const z of [-0.9, -0.3, 0.3]) put(s0, 0.14, new THREE.BoxGeometry(0.02, 0.025, 0.16), metal, KX + 0.235, F + 0.4, z);    // their handles
+    put(s0, 0.14, new THREE.BoxGeometry(0.38, 0.012, 0.56), darkMetal, KX, F + 0.546, 0.78);                           // the stove top
+    for (const z of [0.65, 0.92]) {
+      put(s0, 0.14, new THREE.CylinderGeometry(0.075, 0.06, 0.1, 14), [metal, foods[z > 0.8 ? 1 : 0], darkMetal], KX, F + 0.61, z); // a pot of soup on each ring
+      lampPut(new THREE.TorusGeometry(0.085, 0.012, 4, 18), glowMat(0xff7a3a), KX, F + 0.555, z).rotation.x = Math.PI / 2;      // the hot ring under it
+    }
+    for (const [z, k] of [[-0.75, 0], [-0.45, 2], [-0.15, 3]]) {                                                        // trays of food ready to serve
+      put(s0, 0.14, new THREE.BoxGeometry(0.3, 0.02, 0.22), metal, KX + 0.04, F + 0.55, z);
+      put(s0, 0.14, new THREE.BoxGeometry(0.24, 0.03, 0.16), foods[k], KX + 0.04, F + 0.565, z);
+    }
+    // the long table and its two benches (along x, on the +z side, leaving a walkway in from the door)
+    const TX = 0.2, TZ = 0.6;
+    put(s0, 0.14, new RoundedBoxGeometry(1.8, 0.04, 0.5, 2, 0.015), tableTop, TX, F + 0.48, TZ);
+    for (const [dx, dz] of [[-0.8, -0.18], [-0.8, 0.18], [0.8, -0.18], [0.8, 0.18]]) put(s0, 0.14, new THREE.CylinderGeometry(0.025, 0.025, 0.46, 8), darkMetal, TX + dx, F + 0.23, TZ + dz);
+    for (const bz of [TZ - 0.42, TZ + 0.42]) {
+      put(s0, 0.14, new RoundedBoxGeometry(1.7, 0.04, 0.2, 2, 0.015), seatMat, TX, F + 0.27, bz);
+      for (const dx of [-0.72, 0.72]) put(s0, 0.14, new THREE.BoxGeometry(0.04, 0.25, 0.16), darkMetal, TX + dx, F + 0.125, bz);
+    }
+    [[-0.7, -1], [0, -1], [0.65, -1], [-0.35, 1], [0.35, 1]].forEach(([dx, s], k) => plate(s0, TX + dx, TZ + s * 0.13, k));
+    // a small round table for two, by the -z wall
+    const RX = 0.55, RZ = -1.1;
+    put(s0, 0.14, new THREE.CylinderGeometry(0.26, 0.26, 0.035, 24), tableTop, RX, F + 0.48, RZ);
+    put(s0, 0.14, new THREE.CylinderGeometry(0.035, 0.035, 0.46, 8), darkMetal, RX, F + 0.23, RZ);
+    put(s0, 0.14, new THREE.CylinderGeometry(0.16, 0.18, 0.02, 16), darkMetal, RX, F + 0.01, RZ);
+    for (const dx of [-0.42, 0.42]) {
+      put(s0, 0.14, new THREE.CylinderGeometry(0.11, 0.11, 0.04, 16), seatMat, RX + dx, F + 0.27, RZ);
+      put(s0, 0.14, new THREE.CylinderGeometry(0.025, 0.025, 0.25, 8), darkMetal, RX + dx, F + 0.125, RZ);
+    }
+    plate(s0, RX - 0.1, RZ + 0.05, 2); plate(s0, RX + 0.06, RZ - 0.08, 3);
+    // ---- stage 2: the walls, with windows and the door ----
+    const s1 = stage(F);
+    const roundRect = (p, x, y, w, h, r) => {
+      p.moveTo(x - w / 2 + r, y); p.lineTo(x + w / 2 - r, y); p.quadraticCurveTo(x + w / 2, y, x + w / 2, y + r);
+      p.lineTo(x + w / 2, y + h - r); p.quadraticCurveTo(x + w / 2, y + h, x + w / 2 - r, y + h);
+      p.lineTo(x - w / 2 + r, y + h); p.quadraticCurveTo(x - w / 2, y + h, x - w / 2, y + h - r);
+      p.lineTo(x - w / 2, y + r); p.quadraticCurveTo(x - w / 2, y, x - w / 2 + r, y);
+      return p;
+    };
+    const extrude = (shape, depth) => { const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 }); geo.translate(0, 0, -depth / 2); return geo; };
+    const doorEdge = (p, x, w, s, h, inset = 0) => { // the door's outline from its bottom left, up and over, down to its bottom right
+      p.lineTo(x - w + inset, inset); p.lineTo(x - w + inset, s); p.absellipse(x, s, w - inset, h - inset, Math.PI, 0, true); p.lineTo(x + w - inset, inset);
+    };
+    const winGlass = new THREE.MeshStandardMaterial({ color: 0xe6f2ff, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false, emissive: 0xffd9a0, emissiveIntensity: 0.04 });
+    // A wall lying along its own x, from the floor up; in the wall's frame +z is outside.
+    const wall = (len, ry, px, pz, wins, doorX = null) => {
+      const wg = new THREE.Group(); wg.rotation.y = ry; wg.position.set(px, 0, pz); s1.add(wg);
+      const add2 = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; wg.add(m); return m; };
+      const s = new THREE.Shape(); s.moveTo(-len / 2, 0);
+      if (doorX !== null) doorEdge(s, doorX, DW, DS, DH);
+      s.lineTo(len / 2, 0); s.lineTo(len / 2, H); s.lineTo(-len / 2, H); s.lineTo(-len / 2, 0);
+      for (const w of wins) s.holes.push(roundRect(new THREE.Path(), w.x, w.y, w.w, w.h, 0.07));
+      add2(extrude(s, T), paintedMetal, 0, 0, 0);
+      for (const w of wins) {
+        const pane = add2(new THREE.PlaneGeometry(w.w, w.h), winGlass, w.x, w.y + w.h / 2, 0); pane.renderOrder = 2; pane.castShadow = false;
+        const fs = roundRect(new THREE.Shape(), w.x, w.y - 0.05, w.w + 0.1, w.h + 0.1, 0.11);
+        fs.holes.push(roundRect(new THREE.Path(), w.x, w.y, w.w, w.h, 0.07));
+        add2(extrude(fs, 0.03), darkMetal, 0, 0, T / 2 + 0.015);                                    // window frame, outside
+        add2(new THREE.BoxGeometry(w.w + 0.16, 0.035, 0.08), metal, w.x, w.y - 0.07, T / 2 + 0.04);  // and its sill
+      }
+      return { wg, add2 };
+    };
+    const WIN = (x, w = 0.55, y = 0.7, h = 0.6) => ({ x, y, w, h });
+    const front = wall(2 * (B - T) - 0.004, Math.PI / 2, A - T / 2, 0, [WIN(-0.85, 0.5)], -DZ); // (this wall's x runs toward -z)
+    wall(2 * (B - T) - 0.004, -Math.PI / 2, -(A - T / 2), 0, [WIN(0, 0.7, 0.85, 0.45)]);       // back wall, a window over the counter
+    wall(2 * A, 0, 0, B - T / 2, [WIN(-0.95), WIN(0.15), WIN(1.1)]);
+    wall(2 * A, Math.PI, 0, -(B - T / 2), [WIN(-1.05), WIN(0), WIN(1.05)]);
+    // the door: a solid metal hatch filling the doorway, with a porthole and a handle on each side, and a trim round it
+    {
+      const { add2 } = front, X = -DZ;
+      const ds = new THREE.Shape(); ds.moveTo(X + DW - 0.015, 0.005); doorEdge(ds, X, DW, DS, DH, 0.015);
+      add2(extrude(ds, 0.06), canteenDoor, 0, 0, 0);
+      for (const y of [0.3, 0.62]) add2(new THREE.BoxGeometry(2 * DW - 0.08, 0.05, 0.08), darkMetal, X, y, 0); // two bars across it, both sides
+      const port = glowMat(0xffd9a0); port.emissiveIntensity = 0.6;
+      for (const sz of [-1, 1]) {
+        const c = add2(new THREE.CircleGeometry(0.085, 18), port, X, 1.0, sz * 0.031); if (sz < 0) c.rotation.y = Math.PI;
+        add2(new THREE.TorusGeometry(0.095, 0.018, 6, 20), darkMetal, X, 1.0, sz * 0.034);
+        add2(new THREE.BoxGeometry(0.035, 0.22, 0.035), darkMetal, X + 0.24, 0.72, sz * 0.05);
+        const trim = new THREE.Shape(); trim.moveTo(X - DW - 0.06, 0); trim.lineTo(X - DW - 0.06, DS);
+        trim.absellipse(X, DS, DW + 0.06, DH + 0.06, Math.PI, 0, true); trim.lineTo(X + DW + 0.06, 0); trim.lineTo(X + DW, 0); trim.lineTo(X + DW, DS);
+        trim.absellipse(X, DS, DW, DH, 0, Math.PI, false); trim.lineTo(X - DW, 0); trim.lineTo(X - DW - 0.06, 0);
+        add2(extrude(trim, 0.03), darkMetal, 0, 0, sz * (T / 2 + 0.015));
+      }
+      add2(new THREE.BoxGeometry(0.05, 0.08, 0.02), glowMat(0x7dffb0), X - DW - 0.1, 0.45, T / 2 + 0.01); // door button, inside the corridor
+    }
+    // ---- stage 3: the curved roof, its end walls, the chimney and the sign ----
+    const s2 = stage(E0);
+    const roof = put(s2, E0, new THREE.CylinderGeometry(RR, RR, 2 * A + 0.2, 40, 1, true, 0, Math.PI), canteenRoof, 0, E0, 0);
+    roof.rotation.z = Math.PI / 2; roof.scale.x = RISE / RR;
+    for (const sx of [-1, 1]) {
+      const rim = put(s2, E0, new THREE.TorusGeometry(RR, 0.03, 6, 32, Math.PI), metal, sx * (A + 0.1), E0, 0);
+      rim.rotation.y = Math.PI / 2; rim.scale.y = RISE / RR;
+      const gs = new THREE.Shape(); gs.moveTo(-B, 0);                       // the end wall under the roof (kept just under it, so they never fight)
+      for (let k = 1; k < 24; k++) { const z = -B + 2 * B * k / 24; gs.lineTo(z, Math.max(0, roofAt(z) - 0.015 - E)); }
+      gs.lineTo(B, 0); gs.lineTo(-B, 0);
+      put(s2, E0, extrude(gs, T), paintedMetal, sx * (A - T / 2), E, 0).rotation.y = Math.PI / 2;
+    }
+    put(s2, E0, new THREE.CylinderGeometry(0.025, 0.025, 2 * A + 0.2, 8), metal, 0, E0 + RISE + 0.02, 0).rotation.z = Math.PI / 2; // ridge rail
+    const CX = -1.1, CZ = -0.6, CTOP = roofAt(CZ) + 0.55;                                          // kitchen chimney
+    put(s2, E0, new THREE.CylinderGeometry(0.1, 0.1, CTOP - roofAt(CZ - 0.1) + 0.03, 14), paintedMetal, CX, (CTOP + roofAt(CZ - 0.1) - 0.03) / 2, CZ);
+    put(s2, E0, new THREE.CylinderGeometry(0.15, 0.17, 0.07, 16), darkMetal, CX, roofAt(CZ) + 0.01, CZ);   // flashing round its foot
+    put(s2, E0, new THREE.CylinderGeometry(0.15, 0.12, 0.05, 14), darkMetal, CX, CTOP + 0.08, CZ);        // rain cap
+    for (const [dx, dz] of [[-0.09, 0], [0.09, 0], [0, 0.09], [0, -0.09]]) put(s2, E0, new THREE.BoxGeometry(0.02, 0.07, 0.02), metal, CX + dx, CTOP + 0.025, CZ + dz);
+    put(s2, E0, new THREE.BoxGeometry(0.03, 0.3, 0.94), darkMetal, A + 0.015, E + 0.17, 0);              // the sign over the front
+    const sign = put(s2, E0, new THREE.PlaneGeometry(0.88, 0.24), canteenSign, A + 0.031, E + 0.17, 0); sign.rotation.y = Math.PI / 2; sign.castShadow = false;
+    // lights hanging inside, over the long table and the small one
+    for (const x of [-0.6, 0.6]) put(s2, E0, new THREE.CylinderGeometry(0.008, 0.008, roofAt(TZ) - E + 0.08, 4), darkMetal, TX + x, (roofAt(TZ) + E - 0.06) / 2, TZ);
+    lampPut(new THREE.BoxGeometry(1.4, 0.035, 0.07), glowMat(0xffd9a0), TX, E - 0.06, TZ);
+    put(s2, E0, new THREE.CylinderGeometry(0.008, 0.008, roofAt(RZ) - E + 0.1, 4), darkMetal, RX, (roofAt(RZ) + E - 0.1) / 2, RZ);
+    put(s2, E0, new THREE.CylinderGeometry(0.03, 0.12, 0.08, 14), darkMetal, RX, E - 0.06, RZ);                         // lamp shade
+    lampPut(new THREE.CircleGeometry(0.11, 14), glowMat(0xffd9a0), RX, E - 0.105, RZ).rotation.x = Math.PI / 2;
+    // steam from the chimney while the cooks are working
+    const n = 18, pos = new Float32Array(n * 3), seed = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos.set([CX + (Math.random() - 0.5) * 0.12, CTOP + 0.12, CZ + (Math.random() - 0.5) * 0.12], i * 3); seed.set([Math.random(), Math.random(), Math.random()], i * 3); }
+    const sgeo = new THREE.BufferGeometry();
+    sgeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sgeo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
+    const puff = new THREE.Points(sgeo, animated.steam); puff.frustumCulled = false; puff.visible = false; g.add(puff);
+    g.userData.stages = stages; g.userData.lamp = lamp; g.userData.steam = puff;
   } else if (type === 'storage') {
     // An arched store shed lying east to west, with a roll-up door at the east end, crates by the west end, and three glass
     // gauges on its south side that fill up with the colony's ice, algae and glow crystals.
@@ -506,15 +691,16 @@ function spurPlan(sp) {
 // Returns { tiles: the new tiles, links, rot } or null. `links` maps tile key -> [[side, ext], ...] for every tile that
 // gains an opening, new ones and ones already built (a built one opens up when the new corridor is finished).
 function routeCorridor(type, tile, footprint) {
-  const n = BUILDINGS[type].size, mid = Math.floor(n / 2);
+  const n = BUILDINGS[type].size;
   const inFoot = new Set(footprint.map(tkey));
   const targets = new Map(); // tile key -> { spur plan, index } for spur tiles, or { built: true }
   const plans = SPURS.map(spurPlan);
   plans.forEach(p => p.tiles.forEach((t, k) => { if (!inFoot.has(tkey(t))) targets.set(tkey(t), { plan: p, k }); }));
   for (const k of corridorTiles.keys()) if (!targets.has(k)) targets.set(k, { built: true });
   let best = null;
+  const c = footprintCentre(type, tile), dz = BUILDINGS[type].door || 0; // (a door off the middle moves round with the model's turn)
   for (const [si, sj, rot] of DOORS) {
-    const start = tileIJ(si > 0 ? tile.i + n : si < 0 ? tile.i - 1 : tile.i + mid, sj > 0 ? tile.j + n : sj < 0 ? tile.j - 1 : tile.j + mid);
+    const start = tileAt(c.x + si * (n / 2 + 0.5) + dz * Math.sin(rot), c.z + sj * (n / 2 + 0.5) + dz * Math.cos(rot));
     if (!start || !(corrUsable(start) || targets.has(tkey(start))) || inFoot.has(tkey(start))) continue;
     const dist = new Map([[start, 0]]), came = new Map(), open = [start];
     let end = null;
@@ -744,7 +930,7 @@ export function checkPlace(type, tile) {
   }
   if (b.corridor) {
     const corridor = routeCorridor(type, tile, footprint);
-    if (!corridor) return { ok: false, why: `The ${b.name} needs a covered corridor to one of the dome's two corridor spurs (north and west), or to another home. None can reach from here: try closer to them, away from the airlock.` };
+    if (!corridor) return { ok: false, why: `The ${b.name} needs a covered corridor to one of the dome's two corridor spurs (north and west), or to another building's corridor. None can reach from here: try closer to them, away from the airlock.` };
     if (boxesIn([...footprint, ...corridor.tiles])) return { ok: false, why: 'Its corridor would wall in some ground, so the bots could not get there. Try a spot nearby.' };
     return { ok: true, footprint, porch, run: [], corridor, source };
   }

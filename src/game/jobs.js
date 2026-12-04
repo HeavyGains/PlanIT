@@ -1,7 +1,7 @@
 // Jobs: which colonist works at which building. A colonist's job is saved as the tile their building stands on.
 // Giving someone a job sends them walking from the airlock to the building; the building speeds up once they arrive.
 import { roster, SPECIALTIES } from './colonists.js';
-import { placed, siteKey, JOBS, BUILDINGS, isBestFit, BOOST } from './buildings.js';
+import { placed, siteKey, JOBS, BUILDINGS, isBestFit, BOOST, MEAL, mealsServed } from './buildings.js';
 import { sendToWork, sendHome, standAtWork } from '../world/workers.js';
 
 export const hasJobs = type => !!JOBS[type];
@@ -39,7 +39,8 @@ export function jobLine(c) {
   return s ? `${JOBS[s.type].does} at the ${BUILDINGS[s.type].name}` : 'inside the dome';
 }
 export function fitNote(type, specialty) {
+  const meal = mealsServed() ? MEAL : 0, fed = meal ? ' (with hot meals from the Canteen)' : '';
   return isBestFit(type, specialty)
-    ? `A ${SPECIALTIES[specialty].name} is perfect here: ${Math.round((BOOST.best - 1) * 100)}% faster`
-    : `Helps: ${Math.round((BOOST.any - 1) * 100)}% faster`;
+    ? `A ${SPECIALTIES[specialty].name} is perfect here: ${Math.round((BOOST.best + meal - 1) * 100)}% faster${fed}`
+    : `Helps: ${Math.round((BOOST.any + meal - 1) * 100)}% faster${fed}`;
 }
