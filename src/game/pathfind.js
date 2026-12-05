@@ -23,6 +23,23 @@ export function nearestWalkable(x, z, maxRings = 8) {
   return null;
 }
 
+// Every walkable tile in the nearest ring round a ground point that has any. A bot parked on a blocked tile,
+// or a crystal sitting on blocked ground, usually has several open tiles round it; the path search tries them all,
+// so it leaves forwards and arrives on the near side instead of whichever tile happened to be checked first.
+function nearestRing(x, z, maxRings = 8) {
+  const ci = Math.floor(x / TILE), cj = Math.floor(z / TILE);
+  for (let r = 0; r <= maxRings; r++) {
+    const ring = [];
+    for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+      if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
+      const t = tileIJ(i, j);
+      if (walkable(t)) ring.push(t);
+    }
+    if (ring.length) return ring;
+  }
+  return [];
+}
+
 // Can you walk in a straight line between two points without leaving walkable tiles?
 function clearLine(ax, az, bx, bz) {
   const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.25);
@@ -39,16 +56,22 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 
 // Returns a list of { x, z } waypoints from start to goal (both ground points), or null if there is no way.
 export function findPath(sx, sz, gx, gz) {
-  const start = nearestWalkable(sx, sz), goal = nearestWalkable(gx, gz);
-  if (!start || !goal) return null;
-  const open = [start], came = new Map(), g = new Map([[key(start), 0]]), done = new Set();
-  const h = t => { const dx = Math.abs(t.i - goal.i), dz = Math.abs(t.j - goal.j); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
-  const f = new Map([[key(start), h(start)]]);
-  let found = false;
+  // every open tile next to the start is a way out, and every open tile next to the goal will do as the end
+  const starts = nearestRing(sx, sz), goals = nearestRing(gx, gz);
+  if (!starts.length || !goals.length) return null;
+  const goalKeys = new Set(goals.map(key));
+  const oct = (a, b) => { const dx = Math.abs(a.i - b.i), dz = Math.abs(a.j - b.j); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+  const h = t => goals.reduce((m, q) => Math.min(m, oct(t, q)), Infinity);
+  const open = [], came = new Map(), g = new Map(), f = new Map(), done = new Set();
+  for (const s of starts) { // the first step costs the distance from where the walker stands
+    const c = Math.hypot(s.x - sx, s.z - sz) / TILE;
+    g.set(key(s), c); f.set(key(s), c + h(s)); open.push(s);
+  }
+  let found = false, goal = null;
   while (open.length) {
     let bi = 0; for (let i = 1; i < open.length; i++) if (f.get(key(open[i])) < f.get(key(open[bi]))) bi = i;
     const cur = open.splice(bi, 1)[0], ck = key(cur);
-    if (cur === goal) { found = true; break; }
+    if (goalKeys.has(ck)) { found = true; goal = cur; break; }
     if (done.has(ck)) continue;
     done.add(ck);
     for (const [di, dj] of DIRS) {
