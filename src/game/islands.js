@@ -19,7 +19,7 @@ export const ISLANDS = [
     science: 'Rocket fuel from ice: electricity splits water (H₂O) into hydrogen and oxygen.',
     steps: [
       { id: 'base', text: 'Reach Base', note: 'colony level 2', level: 2 },
-      { id: 'radio', text: 'Sample Rose Spar and build the Radio Dish', note: 'the Radio Tower: how every island gets more colonists',
+      { id: 'radio', text: 'Sample Rose Spar and build the Radio Dish', note: 'how every island gets more colonists',
         checks: [
           { text: 'Sample Rose Spar', icon: '🌸', done: () => sampledMineral('rose') },
           { text: 'Build the Radio Dish', icon: '📡', done: () => built('radioDish') },
