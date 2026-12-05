@@ -14,7 +14,7 @@ export const BATTERY = 1200;           // how much power the landing pod's batte
 const USE = { air: 0.1, water: 0.1 };  // per colonist per second
 const MAKE = { airMaker: 0.4, waterStation: 0.4, greenhouse: 0.1 }; // per running machine per second (an Air Maker is enough for 4 colonists; greenhouse plants add a little air)
 // A colonist working at a building makes it work faster (see JOBS in buildings.js).
-export const POWER_USE = { dome: 2, airMaker: 2, waterStation: 2, greenhouse: 1, solar: 0, geothermal: 0 };
+export const POWER_USE = { dome: 2, airMaker: 2, waterStation: 2, greenhouse: 1, canteen: 1, solar: 0, geothermal: 0 };
 export const POWER_MAKE = { solar: 1.5, geothermal: 8 };
 
 export const life = {

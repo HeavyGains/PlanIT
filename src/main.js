@@ -16,7 +16,7 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
-import { showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
@@ -177,7 +177,7 @@ const HAULER_COST = { ice: 10, crystal: 1 }; // a glow crystal for its little co
 const CATS = [
   { key: 'life',    name: 'Life support',    icon: '💧', note: 'water, air and food', types: ['waterStation', 'airMaker', 'greenhouse'] },
   { key: 'power',   name: 'Power',           icon: '⚡', note: 'electricity',         types: ['solar', 'geothermal'] },
-  { key: 'colony',  name: 'Colony',          icon: '🏠', note: 'homes and storage',   types: ['habitat', 'storage'] },
+  { key: 'colony',  name: 'Colony',          icon: '🏠', note: 'homes, food, storage', types: ['habitat', 'canteen', 'storage'] },
   { key: 'special', name: 'Special',         icon: '✨', note: 'crystal blueprints',  types: [] },
   { key: 'bots',    name: 'Bots',            icon: '🤖', note: 'helpers',             types: ['hauler'] },
 ];
@@ -443,6 +443,7 @@ function openBuilding(tile) {
   const b = BUILDINGS[site.type];
   if (site.state !== 'done') { say(`The ${b.name} is still being built.`, 4); return true; }
   if (site.type === 'radioDish') { showDishCard(site); return true; }
+  if (site.type === 'canteen') say(canteenNews(), 9); // what the kitchen is doing, and then the cook's job card
   if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
   showJobCard(site);
   return true;
@@ -453,7 +454,7 @@ function showJobCard(site) {
   jobCard.innerHTML = `
     <div class="big" aria-hidden="true">${b.icon}</div>
     <h2>${b.name}</h2>
-    <p>Who should work here? Anyone makes it run faster, and a ${best} ★ is best.</p>
+    <p>${site.type === 'canteen' ? `Who should be the cook? Meals only happen when someone cooks them, and a ${best} ★ makes the healthiest meals.` : `Who should work here? Anyone makes it run faster, and a ${best} ★ is best.`}</p>
     <div class="who">${roster.map((c, i) => {
       const sp = SPECIALTIES[c.specialty], fit = isBestFit(site.type, c.specialty);
       return `<button type="button" class="person${c === here ? ' here' : ''}" data-i="${i}">
@@ -579,8 +580,22 @@ loadGame().then(({ loaded, unfinished }) => {
   startAutosave(10);
 });
 
+// What the Canteen is doing: serving meals needs power and vegetables from a Greenhouse.
+function canteenNews() {
+  const pct = Math.round(MEAL * 100), site = placed.find(p => p.type === 'canteen'), cook = canteenCook();
+  const greens = placed.some(p => p.type === 'greenhouse' && p.state === 'done');
+  if (mealsServed()) return `${cook.name} is cooking hot meals from the Greenhouse vegetables, so every colonist with a job works ${Math.round(mealBonus() * 100)}% harder.`;
+  if (site && site.powered === false) return 'The kitchen is paused: it needs power. Build more solar panels.';
+  if (!cook) {
+    const walking = site && assignedTo(site);
+    if (walking) return `${walking.name} is on the way to the kitchen, walking through the corridors.`;
+    return `The kitchen needs a cook! Tap the Canteen and give a colonist the job.${greens ? '' : ' The cook will need vegetables too, so build a Greenhouse.'}`;
+  }
+  if (!greens) return `${cook.name} needs vegetables to cook! Build a Greenhouse, and well-fed colonists will work ${pct}% harder at their jobs.`;
+  return 'The kitchen is paused: the Greenhouse has no power. Build more solar panels.';
+}
 crew.onStage = (site, k) => { const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
-crew.onDone = site => site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
+crew.onDone = site => site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
 // Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.
