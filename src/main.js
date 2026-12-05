@@ -13,10 +13,10 @@ import { island } from './world/island.js';
 import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
-import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
-import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
-import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
-import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
+import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS, recallBuddy } from './world/buddy.js';
+import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
+import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite } from './game/buildings.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
@@ -24,7 +24,8 @@ import { isExplored } from './game/fog.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { currentIsland, goalProgress, stepProgress, stepWaiting, partState, newlyDone } from './game/islands.js';
-import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
+import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp, awaitingHealth } from './game/missions.js';
+import { health, HEALTHY_FOR, updateHealth, beds, HEALTH_FACTS } from './game/health.js';
 import { roster, addColonist, nextSpecialty, arrivalsDue, START_CREW, SPECIALTIES, NAME_IDEAS } from './game/colonists.js';
 import { arrival, startArrival, newcomerGoesIn, updateShuttle } from './world/shuttle.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE, capacity, isFull, countDepots } from './game/inventory.js';
@@ -61,7 +62,7 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t) && !sampleFrom(t)) collectFrom(t); },
+  onPick: t => { if (!t) { if (choosing || hauling || placing) say('That is past the edge of the island. Tap the snow!', 4); return; } if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t) && !sampleFrom(t)) collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (placing && lastPointer !== 'touch') showGhost(t);
@@ -102,11 +103,13 @@ let toastTimer = 0, follow = false;
 function say(text, seconds = 6) { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, seconds * 1000); }
 function syncScout() {
   foundLabel.textContent = left() ? `Found ${foundCount()} of ${spots.length} spots · ${left()} still hidden` : `All ${spots.length} spots found!`;
-  scoutBtn.disabled = scout.state !== 'idle';
+  scoutBtn.disabled = !choosing && scout.state !== 'idle';
   const busy = { out: 'Scouting…', scan: 'Scanning…', back: 'Coming home…' };
-  scoutBtn.textContent = choosing ? (stops.length ? `Go! (${stops.length} ${stops.length === 1 ? 'stop' : 'stops'})` : 'Cancel') : scout.state === 'idle' ? 'Scout' : busy[scout.state];
+  scoutBtn.textContent = choosing ? (stops.length ? `Go! (${stops.length} ${stops.length === 1 ? 'stop' : 'stops'})` : 'Tap the snow') : scout.state === 'idle' ? 'Scout' : busy[scout.state];
   scoutBtn.classList.toggle('ready', choosing && stops.length > 0);
-  cancelBtn.hidden = !(choosing && stops.length);
+  const out = scout.state === 'out' || scout.state === 'scan';
+  cancelBtn.hidden = !(choosing || out);
+  cancelBtn.textContent = choosing ? '✕ Cancel' : '✕ Call back';
   scoutBtn.classList.toggle('choosing', choosing);
 }
 // How many spots are still out there. No clues about where: finding them is the fun part.
@@ -122,7 +125,10 @@ scout.onChange = state => {
   if (state === 'out') say(k === 1 ? `Your buddy is on its way${n > 1 ? ` to ${n} places` : ''}. Watch it go!` : `On to the next place${of}.`, 5);
   if (state === 'scan') { say(`Scanning under the snow…${of}`, 4); dropMarker(scout.stop); }
   if (state === 'back' || state === 'idle') clearMarkers();
-  if (state === 'back') {
+  if (state === 'back' && scout.recalled) {
+    const n = scout.lastFound.length;
+    say(`Scout cancelled: your buddy is heading home.${n ? ` It found ${n === 1 ? '1 spot' : n + ' spots'} on the way.` : ''}`, 6);
+  } else if (state === 'back') {
     const names = scout.lastFound.map(s => KINDS[s.kind].name);
     if (!names.length) say(left() ? `Nothing under the snow here. ${moreToFind()} Try somewhere new!` : moreToFind(), 9);
     else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}!${haulTip(scout.lastFound)} ${moreToFind()}`, 10);
@@ -267,12 +273,42 @@ function renderBuildMenu() {
   });
 }
 function syncBuild() {
-  buildBtn.textContent = placing ? 'Cancel' : buildMenu.hidden ? 'Build' : 'Close';
+  buildBtn.textContent = placing ? '✕ Cancel' : buildMenu.hidden ? 'Build' : 'Close';
   buildBtn.classList.toggle('choosing', !!placing);
+  stopBuildBtn.hidden = !!placing || !buildMenu.hidden || !unfinished().length;
+}
+// ---------- cancelling a building that is waiting for the builder or going up ----------
+const unfinished = () => placed.filter(p => p.state === 'planned' || p.state === 'building');
+const stopBuildBtn = document.createElement('button');
+stopBuildBtn.type = 'button'; stopBuildBtn.className = 'cancelSmall'; stopBuildBtn.textContent = '✕ Stop building'; stopBuildBtn.hidden = true;
+buildBtn.before(stopBuildBtn);
+stopBuildBtn.onclick = () => { const list = unfinished(); if (list.length) showCancelCard(list[list.length - 1]); }; // the newest one first
+const goodsText = cost => Object.entries(cost).map(([g, n]) => `${n} ${GOODS[g] ? GOODS[g].label.toLowerCase() : g}`).join(' and ');
+function showCancelCard(site) {
+  const b = BUILDINGS[site.type], info = cancelInfo(site);
+  const status = site.state === 'building' ? `It is ${Math.round((site.progress || 0) * 100)}% built.` : 'The builder bot has not started it yet.';
+  const back = info.ok ? (Object.keys(info.refund).length ? `Cancel it and you get back ${goodsText(info.refund)}.` : 'Cancel it? It is almost done, so nothing would come back.') : info.why;
+  jobCard.innerHTML = `
+    <div class="big" aria-hidden="true">${b.icon || '🏗️'}</div>
+    <h2>${b.name}</h2>
+    <p>${status} ${back}</p>
+    <div class="row">${info.ok ? '<button type="button" class="stop" data-act="cancel">✕ Cancel building</button>' : ''}<button type="button" data-act="keep">Keep building</button></div>`;
+  jobCard.hidden = false;
+  const c = jobCard.querySelector('[data-act="cancel"]');
+  if (c) c.onclick = () => {
+    jobCard.hidden = true;
+    const now = cancelInfo(site);
+    if (!now.ok) { say(now.why, 5); return; }
+    dropSite(site); removeSite(site);
+    for (const [g, n] of Object.entries(now.refund)) addStock(g, n);
+    say(`${b.name} cancelled.${Object.keys(now.refund).length ? ' You got back ' + goodsText(now.refund) + '.' : ''}`, 6);
+    syncBuild(); saveGame();
+  };
+  jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
 }
 function stopPlacing() { placing = null; armed = null; ghost.visible = false; showCorridorPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
-  if (placing) { stopPlacing(); toast.hidden = true; return; }
+  if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); return; }
   if (choosing) setChoosing(false);
   if (hauling) setHauling(false);
   closeGoal(); // the goal card never sits over the build menu
@@ -282,6 +318,13 @@ buildBtn.onclick = () => {
 };
 onStockChange(() => { if (!buildMenu.hidden) renderBuildMenu(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !buildMenu.hidden) { buildMenu.hidden = true; syncBuild(); } });
+// Escape leaves whatever is being picked (placing a building, scout stops, haul spots) with nothing sent
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); }
+  else if (choosing) { setChoosing(false); say('Scouting cancelled. Nothing was sent.', 4); }
+  else if (hauling) { setHauling(false); say('Hauling cancelled. Nothing was sent.', 4); }
+});
 function placeAt(tile) {
   const check = showGhost(tile), b = BUILDINGS[placing];
   if (!check.ok) { armed = null; say(check.why, 5); return; }
@@ -300,16 +343,21 @@ if (TEST_MODE) {
   tag.title = 'Test mode: nothing runs out. Tap for shortcuts.';
   stockBar.prepend(tag);
   const menu = document.createElement('div'); menu.id = 'testMenu'; menu.hidden = true;
-  menu.innerHTML = '<b>Test shortcuts</b>' + LEVELS.map((l, i) => `<button type="button" data-level="${i}">Jump to ${l.name}</button>`).join('');
+  menu.innerHTML = '<b>Test shortcuts</b>' + LEVELS.map((l, i) => `<button type="button" data-level="${i}">Jump to ${l.name}</button>`).join('')
+    + '<button type="button" data-health>Fill the health timer</button>';
   document.body.append(menu);
   tag.onclick = () => { menu.hidden = !menu.hidden; };
-  menu.querySelectorAll('button').forEach(b => b.onclick = () => {
+  menu.querySelector('[data-health]').onclick = () => {
+    health.streak = HEALTHY_FOR; menu.hidden = true;
+    say(health.ok ? 'Test shortcut: the health timer is full. If every mission is done, the colony levels up now.' : 'Test shortcut: the health timer is full, but a check is red, so it starts again. Fix it first!', 6);
+  };
+  menu.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
     const level = +b.dataset.level;
     // count every mission below that level as done, and none at or above it
     progress.done = MISSIONS.filter(m => m.level < level).map(m => m.id);
     progress.points = progress.done.length * POINTS_PER_MISSION;
     progress.level = level;
-    menu.hidden = true; drawMissions();
+    health.streak = 0; menu.hidden = true; drawMissions();
     say(`Test shortcut: the colony is now ${LEVELS[level].name}.${level >= 2 ? ' A shuttle will land with a new colonist.' : ''}`, 6);
   });
 }
@@ -351,7 +399,8 @@ function drawMissions() {
   pointsTag.innerHTML = `<span class="icon" aria-hidden="true">⭐</span><span class="n" aria-label="Science Points">${progress.points}</span>`;
   const keep = [...finishing.values()];
   missionsEl.innerHTML = '';
-  missionsEl.append(goalBanner, missionsLabel);
+  missionsEl.append(goalBanner, healthRow, missionsLabel);
+  drawHealth();
   drawGoalBanner();
   for (const c of keep) missionsEl.append(c);
   for (const m of current()) {
@@ -379,7 +428,37 @@ work.onDeliver = ((before) => (good, amount, spot) => { progress.hauled[good] = 
 let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
-  checkMissions(); drawMissions(); checkArrivals(); checkGoal();
+  checkMissions(); drawMissions(); checkArrivals(); checkGoal(); healthNews(); syncBuild();
+}
+
+// ---------- colony health: the colony grows to the next level only while it stays healthy ----------
+// A row under the goal shows the checks; once the level's missions are done it also shows the timer.
+const healthRow = document.createElement('button'); healthRow.type = 'button'; healthRow.id = 'healthRow';
+const clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function drawHealth() {
+  const waiting = awaitingHealth(), next = LEVELS[progress.level + 1];
+  const chips = health.checks.map(c => `<span class="hc ${c.ok ? 'ok' : 'bad'}" title="${c.label}: ${c.ok ? 'good' : 'needs help'}"><i aria-hidden="true">${c.icon}</i>${c.ok ? '✓' : '✗'}</span>`).join('');
+  healthRow.classList.toggle('waiting', waiting);
+  healthRow.innerHTML = `<span class="top"><b>Health</b>${chips}</span>`
+    + (waiting ? `<span class="timer"><span class="gauge" aria-hidden="true"><span class="fill" style="width:${Math.round(health.streak / HEALTHY_FOR * 100)}%"></span></span><small>Healthy for ${clockText(health.streak)} / ${clockText(HEALTHY_FOR)} to become ${/^[AEIOU]/.test(next.name) ? 'an' : 'a'} ${next.name}</small></span>` : '');
+  healthRow.setAttribute('aria-label', `Colony health: ${health.checks.map(c => c.label + (c.ok ? ' good' : ' needs help')).join(', ')}${waiting ? `. Healthy for ${clockText(health.streak)} of ${clockText(HEALTHY_FOR)}` : ''}`);
+}
+healthRow.onclick = () => {
+  const bad = health.checks.find(c => !c.ok), waiting = awaitingHealth(), next = LEVELS[progress.level + 1];
+  const goal = next ? `To grow into ${/^[AEIOU]/.test(next.name) ? 'an' : 'a'} ${next.name}, finish the missions and keep the colony healthy for ${HEALTHY_FOR / 60} minutes in a row.` : 'Keep every check green so the colony stays healthy.';
+  say(`${bad ? bad.why : 'Everything is green!'} ${waiting || !next ? '' : goal} ${HEALTH_FACTS[bad ? bad.key : 'all']}`.replace(/ +/g, ' ').trim(), 12);
+};
+// friendly news: when the missions are done and the wait begins, and when a red check restarts the timer
+let wasWaiting = false;
+function healthNews() {
+  const waiting = awaitingHealth();
+  if (waiting && !wasWaiting) {
+    const next = LEVELS[progress.level + 1];
+    say(`All missions done! Now keep the colony healthy for ${HEALTHY_FOR / 60} minutes and it grows into ${/^[AEIOU]/.test(next.name) ? 'an' : 'a'} ${next.name}. Watch the Colony health row.`, 10);
+  }
+  if (waiting && health.broke) say(`The health timer started again: ${health.broke.why}`, 9);
+  health.broke = null;
+  wasWaiting = waiting;
 }
 
 // ---------- the Island Goal: what this island is building for the Starship ----------
@@ -512,7 +591,7 @@ function openBuilding(tile) {
   const site = buildingAt(tile);
   if (!site) return false;
   const b = BUILDINGS[site.type];
-  if (site.state !== 'done') { say(`The ${b.name} is still being built.`, 4); return true; }
+  if (site.state !== 'done') { if (site.state === 'laying') say(`The ${b.name} is nearly finished: the builder bot is laying its ${b.corridor ? 'corridor' : 'conduit'}.`, 5); else showCancelCard(site); return true; }
   if (site.type === 'radioDish') { showDishCard(site); return true; }
   if (site.type === 'canteen') say(canteenNews(), 9); // what the kitchen is doing, and then the cook's job card
   if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
@@ -551,7 +630,7 @@ function showJobCard(site) {
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
 // ---------- the Radio Dish: the player calls a shuttle, and a new colonist arrives ----------
 // The dome has room for 6 colonists, and every finished Habitat Pod makes room for 2 more.
-const room = () => 6 + placed.filter(p => p.state === 'done' && BUILDINGS[p.type].home).reduce((n, p) => n + BUILDINGS[p.type].home, 0);
+const room = beds; // beds in the dome plus every finished home
 var shuttleCalled = false; // a call has gone out, and the shuttle has not landed yet
 function showDishCard(site) {
   const ROOM = room(), full = roster.length >= ROOM, busy = arrival.phase !== 'idle' || shuttleCalled;
@@ -676,13 +755,13 @@ scoutBtn.before(cancelBtn);
 const stops = [];             // the tiles picked so far
 const markers = [];           // a numbered ring on the snow for each stop
 function numberSprite(n) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; // drawn large so the small badge stays crisp
   const c = cv.getContext('2d');
-  c.fillStyle = '#41c9ee'; c.beginPath(); c.arc(32, 32, 28, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = '#d9fbff'; c.lineWidth = 4; c.stroke();
-  c.fillStyle = '#10202c'; c.font = '700 36px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), 32, 34);
+  c.fillStyle = '#41c9ee'; c.beginPath(); c.arc(64, 64, 56, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#d9fbff'; c.lineWidth = 8; c.stroke();
+  c.fillStyle = '#10202c'; c.font = '700 80px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), 64, 68);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, sizeAttenuation: false })); // same size on screen however far away
-  sp.scale.setScalar(0.06); sp.position.y = 2.2; sp.renderOrder = 10;
+  sp.scale.setScalar(0.032); sp.position.y = 1.45; sp.renderOrder = 10; // about the size of a button label on screen
   return sp;
 }
 function redrawMarkers() {
@@ -690,8 +769,8 @@ function redrawMarkers() {
   stops.forEach((t, i) => {
     const g = new THREE.Group();
     const ring = new THREE.Mesh(aim.geometry, aim.material); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 9;
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2, 6), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
-    stem.position.y = 1.1;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 6), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
+    stem.position.y = 0.65;
     g.add(ring, stem, numberSprite(i + 1)); g.position.set(t.x, 0.14, t.z);
     island.add(g); markers.push(g);
   });
@@ -706,8 +785,8 @@ function setChoosing(on) {
   syncScout();
 }
 function addStop(tile) {
-  const same = stops.findIndex(t => Math.hypot(t.x - tile.x, t.z - tile.z) < 2);
-  if (same >= 0) { stops.splice(same, 1); redrawMarkers(); syncScout(); return; } // tapping a chosen place again removes it
+  const same = stops.findIndex(t => Math.hypot(t.x - tile.x, t.z - tile.z) < 1.2); // only a tap right on a stop removes it
+  if (same >= 0) { stops.splice(same, 1); redrawMarkers(); syncScout(); say(`Stop removed. ${stops.length ? 'Tap a new place, or press Go!' : 'Tap a place on the snow.'}`, 5); return; } // tapping a chosen place again removes it
   const from = stops.length ? stops[stops.length - 1] : buddyAt();
   if (!canReach(from, tile)) { say('Your buddy cannot get there. Try another place.', 5); return; }
   stops.push(tile); redrawMarkers(); syncScout();
@@ -721,10 +800,13 @@ function go() {
   syncScout();
 }
 scoutBtn.onclick = () => {
-  if (choosing) { if (stops.length) go(); else { setChoosing(false); toast.hidden = true; } }
+  if (choosing) { if (stops.length) go(); else say('Tap a place on the snow for your buddy to scout, or press ✕ Cancel.', 5); }
   else if (canScout()) setChoosing(true);
 };
-cancelBtn.onclick = () => { setChoosing(false); toast.hidden = true; };
+cancelBtn.onclick = () => {
+  if (choosing) { setChoosing(false); say('Scouting cancelled. Nothing was sent.', 4); return; }
+  if (recallBuddy()) follow = false;
+};
 
 // ---------- hauling: press Haul, tap up to 3 found spots, then Go! ----------
 // The hauler drives to each spot in turn, loads up, and brings it all home in one trip.
@@ -751,11 +833,13 @@ function drawHaulMarks() {
 function syncHaul() {
   const free = freeHaulers().length;
   haulBtn.disabled = !free && !hauling;
-  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Cancel')
+  const out = outHaulers().length;
+  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Tap a spot')
     : !free ? 'All hauling…' : haulers.length > 1 ? `Haul (${free} free)` : 'Haul';
   haulBtn.classList.toggle('ready', hauling && haulStops.length > 0);
   haulBtn.classList.toggle('choosing', hauling && !haulStops.length);
-  haulCancel.hidden = !(hauling && haulStops.length);
+  haulCancel.hidden = !(hauling || out);
+  haulCancel.textContent = hauling ? '✕ Cancel' : out > 1 ? '✕ Recall haulers' : '✕ Recall hauler';
 }
 function setHauling(on, first = null) {
   if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); if (choosing) setChoosing(false); }
@@ -790,10 +874,17 @@ function haulGo() {
   syncHaul();
 }
 haulBtn.onclick = () => {
-  if (hauling) { if (haulStops.length) haulGo(); else { setHauling(false); toast.hidden = true; } }
+  if (hauling) { if (haulStops.length) haulGo(); else say('Tap one of the glowing spots to haul from, or press ✕ Cancel.', 5); }
   else if (canHaul()) setHauling(true);
 };
-haulCancel.onclick = () => { setHauling(false); toast.hidden = true; };
+haulCancel.onclick = () => {
+  if (hauling) { setHauling(false); say('Hauling cancelled. Nothing was sent.', 4); return; }
+  const n = recallHaulers();
+  if (n) say(`Haul cancelled: ${n > 1 ? n + ' hauler bots are' : 'the hauler bot is'} heading home. Anything already loaded still gets delivered.`, 7);
+  syncHaul();
+};
+// a recalled sample trip can be tapped again
+work.onRecall = dropped => { for (const s of dropped) if (s.sample) s.sample.pending = false; };
 // tapping a found spot outside any mode is a shortcut: it starts a haul with that spot picked
 function collectFrom(tile) {
   const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);
@@ -853,6 +944,7 @@ function tick() {
   updateBuildings(t * m, dt * m);
   updateLife(dt * m);
   updateMeters(dt);
+  updateHealth(dt * m, progress.level + 1);
   updateMissions(dt);
   updateResources(t * m, dt);
   updateFog(t * m);

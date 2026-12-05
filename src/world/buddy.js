@@ -76,6 +76,21 @@ export function startScoutRoute(points) {
 }
 export const startScoutAt = (x, z) => startScoutRoute([{ x, z }]);
 
+// Call the buddy home now. Anything it has already found stays found; the stops it has not scanned are skipped.
+export function recallBuddy() {
+  if (scout.state !== 'out' && scout.state !== 'scan') return false;
+  rings.forEach(r => { r.visible = false; });
+  const seen = scout.state === 'scan' ? scout.targets.slice(0, scout.revealed || 0) : []; // spots this scan has shown already
+  for (const f of [...scout.tripFound, ...seen]) if (!scout.lastFound.includes(f)) scout.lastFound.push(f);
+  scout.tripFound = []; scout.targets = []; scout.recalled = true;
+  scout.path = findPath(buddy.position.x, buddy.position.z, HOME.x, HOME.z) || [];
+  scout.path.push({ x: HOME.x, z: HOME.z });
+  scout.seg = 0;
+  setState('back');
+  scout.recalled = false;
+  return true;
+}
+
 // Walk along scout.path. Returns true when the end is reached.
 function walk(dt) {
   let step = SPEED * dt;
