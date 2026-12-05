@@ -409,3 +409,8 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
   #healthRow { padding: 5px 7px; min-height: 40px; }
   #healthRow:not(.waiting) .top b { display: none; }
 }
+/* Messages and the empty parts of the missions column never swallow a tap meant for the snow behind them */
+#toast { pointer-events: none; }
+#missions { pointer-events: none; }
+#missions > * { pointer-events: auto; }
+#missions .missionsLabel { pointer-events: none; }

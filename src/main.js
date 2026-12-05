@@ -62,7 +62,7 @@ const aim = new THREE.Mesh(new THREE.RingGeometry(SCAN_RANGE - 0.18, SCAN_RANGE,
 aim.rotation.x = -Math.PI / 2; aim.position.y = 0.14; aim.visible = false; aim.renderOrder = 9; island.add(aim); // shows how much ground a scan will cover
 initGrid({
   island, camera, canvas,
-  onPick: t => { if (!t) return; if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t) && !sampleFrom(t)) collectFrom(t); },
+  onPick: t => { if (!t) { if (choosing || hauling || placing) say('That is past the edge of the island. Tap the snow!', 4); return; } if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t) && !sampleFrom(t)) collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
     if (placing && lastPointer !== 'touch') showGhost(t);
@@ -743,8 +743,8 @@ function setChoosing(on) {
   syncScout();
 }
 function addStop(tile) {
-  const same = stops.findIndex(t => Math.hypot(t.x - tile.x, t.z - tile.z) < 2);
-  if (same >= 0) { stops.splice(same, 1); redrawMarkers(); syncScout(); return; } // tapping a chosen place again removes it
+  const same = stops.findIndex(t => Math.hypot(t.x - tile.x, t.z - tile.z) < 1.2); // only a tap right on a stop removes it
+  if (same >= 0) { stops.splice(same, 1); redrawMarkers(); syncScout(); say(`Stop removed. ${stops.length ? 'Tap a new place, or press Go!' : 'Tap a place on the snow.'}`, 5); return; } // tapping a chosen place again removes it
   const from = stops.length ? stops[stops.length - 1] : buddyAt();
   if (!canReach(from, tile)) { say('Your buddy cannot get there. Try another place.', 5); return; }
   stops.push(tile); redrawMarkers(); syncScout();
