@@ -24,7 +24,8 @@ import { isExplored } from './game/fog.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
 import { currentIsland, goalProgress, stepProgress, stepWaiting, partState, newlyDone } from './game/islands.js';
-import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
+import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp, awaitingHealth } from './game/missions.js';
+import { health, HEALTHY_FOR, updateHealth, beds, HEALTH_FACTS } from './game/health.js';
 import { roster, addColonist, nextSpecialty, arrivalsDue, START_CREW, SPECIALTIES, NAME_IDEAS } from './game/colonists.js';
 import { arrival, startArrival, newcomerGoesIn, updateShuttle } from './world/shuttle.js';
 import { GOODS, stock, onStockChange, goodFor, addStock, TEST_MODE, capacity, isFull, countDepots } from './game/inventory.js';
@@ -300,16 +301,21 @@ if (TEST_MODE) {
   tag.title = 'Test mode: nothing runs out. Tap for shortcuts.';
   stockBar.prepend(tag);
   const menu = document.createElement('div'); menu.id = 'testMenu'; menu.hidden = true;
-  menu.innerHTML = '<b>Test shortcuts</b>' + LEVELS.map((l, i) => `<button type="button" data-level="${i}">Jump to ${l.name}</button>`).join('');
+  menu.innerHTML = '<b>Test shortcuts</b>' + LEVELS.map((l, i) => `<button type="button" data-level="${i}">Jump to ${l.name}</button>`).join('')
+    + '<button type="button" data-health>Fill the health timer</button>';
   document.body.append(menu);
   tag.onclick = () => { menu.hidden = !menu.hidden; };
-  menu.querySelectorAll('button').forEach(b => b.onclick = () => {
+  menu.querySelector('[data-health]').onclick = () => {
+    health.streak = HEALTHY_FOR; menu.hidden = true;
+    say(health.ok ? 'Test shortcut: the health timer is full. If every mission is done, the colony levels up now.' : 'Test shortcut: the health timer is full, but a check is red, so it starts again. Fix it first!', 6);
+  };
+  menu.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
     const level = +b.dataset.level;
     // count every mission below that level as done, and none at or above it
     progress.done = MISSIONS.filter(m => m.level < level).map(m => m.id);
     progress.points = progress.done.length * POINTS_PER_MISSION;
     progress.level = level;
-    menu.hidden = true; drawMissions();
+    health.streak = 0; menu.hidden = true; drawMissions();
     say(`Test shortcut: the colony is now ${LEVELS[level].name}.${level >= 2 ? ' A shuttle will land with a new colonist.' : ''}`, 6);
   });
 }
@@ -351,7 +357,8 @@ function drawMissions() {
   pointsTag.innerHTML = `<span class="icon" aria-hidden="true">⭐</span><span class="n" aria-label="Science Points">${progress.points}</span>`;
   const keep = [...finishing.values()];
   missionsEl.innerHTML = '';
-  missionsEl.append(goalBanner, missionsLabel);
+  missionsEl.append(goalBanner, healthRow, missionsLabel);
+  drawHealth();
   drawGoalBanner();
   for (const c of keep) missionsEl.append(c);
   for (const m of current()) {
@@ -379,7 +386,37 @@ work.onDeliver = ((before) => (good, amount, spot) => { progress.hauled[good] = 
 let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
-  checkMissions(); drawMissions(); checkArrivals(); checkGoal();
+  checkMissions(); drawMissions(); checkArrivals(); checkGoal(); healthNews();
+}
+
+// ---------- colony health: the colony grows to the next level only while it stays healthy ----------
+// A row under the goal shows the checks; once the level's missions are done it also shows the timer.
+const healthRow = document.createElement('button'); healthRow.type = 'button'; healthRow.id = 'healthRow';
+const clockText = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function drawHealth() {
+  const waiting = awaitingHealth(), next = LEVELS[progress.level + 1];
+  const chips = health.checks.map(c => `<span class="hc ${c.ok ? 'ok' : 'bad'}" title="${c.label}: ${c.ok ? 'good' : 'needs help'}"><i aria-hidden="true">${c.icon}</i>${c.ok ? '✓' : '✗'}</span>`).join('');
+  healthRow.classList.toggle('waiting', waiting);
+  healthRow.innerHTML = `<span class="top"><b>Health</b>${chips}</span>`
+    + (waiting ? `<span class="timer"><span class="gauge" aria-hidden="true"><span class="fill" style="width:${Math.round(health.streak / HEALTHY_FOR * 100)}%"></span></span><small>Healthy for ${clockText(health.streak)} / ${clockText(HEALTHY_FOR)} to become ${/^[AEIOU]/.test(next.name) ? 'an' : 'a'} ${next.name}</small></span>` : '');
+  healthRow.setAttribute('aria-label', `Colony health: ${health.checks.map(c => c.label + (c.ok ? ' good' : ' needs help')).join(', ')}${waiting ? `. Healthy for ${clockText(health.streak)} of ${clockText(HEALTHY_FOR)}` : ''}`);
+}
+healthRow.onclick = () => {
+  const bad = health.checks.find(c => !c.ok), waiting = awaitingHealth(), next = LEVELS[progress.level + 1];
+  const goal = next ? `To grow into ${/^[AEIOU]/.test(next.name) ? 'an' : 'a'} ${next.name}, finish the missions and keep the colony healthy for ${HEALTHY_FOR / 60} minutes in a row.` : 'Keep every check green so the colony stays healthy.';
+  say(`${bad ? bad.why : 'Everything is green!'} ${waiting || !next ? '' : goal} ${HEALTH_FACTS[bad ? bad.key : 'all']}`.replace(/ +/g, ' ').trim(), 12);
+};
+// friendly news: when the missions are done and the wait begins, and when a red check restarts the timer
+let wasWaiting = false;
+function healthNews() {
+  const waiting = awaitingHealth();
+  if (waiting && !wasWaiting) {
+    const next = LEVELS[progress.level + 1];
+    say(`All missions done! Now keep the colony healthy for ${HEALTHY_FOR / 60} minutes and it grows into ${/^[AEIOU]/.test(next.name) ? 'an' : 'a'} ${next.name}. Watch the Colony health row.`, 10);
+  }
+  if (waiting && health.broke) say(`The health timer started again: ${health.broke.why}`, 9);
+  health.broke = null;
+  wasWaiting = waiting;
 }
 
 // ---------- the Island Goal: what this island is building for the Starship ----------
@@ -551,7 +588,7 @@ function showJobCard(site) {
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
 // ---------- the Radio Dish: the player calls a shuttle, and a new colonist arrives ----------
 // The dome has room for 6 colonists, and every finished Habitat Pod makes room for 2 more.
-const room = () => 6 + placed.filter(p => p.state === 'done' && BUILDINGS[p.type].home).reduce((n, p) => n + BUILDINGS[p.type].home, 0);
+const room = beds; // beds in the dome plus every finished home
 var shuttleCalled = false; // a call has gone out, and the shuttle has not landed yet
 function showDishCard(site) {
   const ROOM = room(), full = roster.length >= ROOM, busy = arrival.phase !== 'idle' || shuttleCalled;
@@ -853,6 +890,7 @@ function tick() {
   updateBuildings(t * m, dt * m);
   updateLife(dt * m);
   updateMeters(dt);
+  updateHealth(dt * m, progress.level + 1);
   updateMissions(dt);
   updateResources(t * m, dt);
   updateFog(t * m);
