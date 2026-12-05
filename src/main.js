@@ -713,13 +713,13 @@ scoutBtn.before(cancelBtn);
 const stops = [];             // the tiles picked so far
 const markers = [];           // a numbered ring on the snow for each stop
 function numberSprite(n) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; // drawn large so the small badge stays crisp
   const c = cv.getContext('2d');
-  c.fillStyle = '#41c9ee'; c.beginPath(); c.arc(32, 32, 28, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = '#d9fbff'; c.lineWidth = 4; c.stroke();
-  c.fillStyle = '#10202c'; c.font = '700 36px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), 32, 34);
+  c.fillStyle = '#41c9ee'; c.beginPath(); c.arc(64, 64, 56, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#d9fbff'; c.lineWidth = 8; c.stroke();
+  c.fillStyle = '#10202c'; c.font = '700 80px Fredoka, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(n), 64, 68);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, sizeAttenuation: false })); // same size on screen however far away
-  sp.scale.setScalar(0.06); sp.position.y = 2.2; sp.renderOrder = 10;
+  sp.scale.setScalar(0.032); sp.position.y = 1.45; sp.renderOrder = 10; // about the size of a button label on screen
   return sp;
 }
 function redrawMarkers() {
@@ -727,8 +727,8 @@ function redrawMarkers() {
   stops.forEach((t, i) => {
     const g = new THREE.Group();
     const ring = new THREE.Mesh(aim.geometry, aim.material); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 9;
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2, 6), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
-    stem.position.y = 1.1;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 6), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
+    stem.position.y = 0.65;
     g.add(ring, stem, numberSprite(i + 1)); g.position.set(t.x, 0.14, t.z);
     island.add(g); markers.push(g);
   });
