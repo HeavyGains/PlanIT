@@ -13,10 +13,10 @@ import { island } from './world/island.js';
 import { waterMats, setSprayScale } from './world/water.js';
 import { crystalGroups } from './world/scenery.js';
 import { base } from './world/colony.js';
-import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS } from './world/buddy.js';
-import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS } from './world/hauler.js';
-import { builder, crew, sendBuilder, updateBuilder } from './world/builder.js';
-import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS } from './game/buildings.js';
+import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS, recallBuddy } from './world/buddy.js';
+import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
+import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite } from './game/buildings.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
@@ -103,11 +103,13 @@ let toastTimer = 0, follow = false;
 function say(text, seconds = 6) { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, seconds * 1000); }
 function syncScout() {
   foundLabel.textContent = left() ? `Found ${foundCount()} of ${spots.length} spots · ${left()} still hidden` : `All ${spots.length} spots found!`;
-  scoutBtn.disabled = scout.state !== 'idle';
+  scoutBtn.disabled = !choosing && scout.state !== 'idle';
   const busy = { out: 'Scouting…', scan: 'Scanning…', back: 'Coming home…' };
-  scoutBtn.textContent = choosing ? (stops.length ? `Go! (${stops.length} ${stops.length === 1 ? 'stop' : 'stops'})` : 'Cancel') : scout.state === 'idle' ? 'Scout' : busy[scout.state];
+  scoutBtn.textContent = choosing ? (stops.length ? `Go! (${stops.length} ${stops.length === 1 ? 'stop' : 'stops'})` : 'Tap the snow') : scout.state === 'idle' ? 'Scout' : busy[scout.state];
   scoutBtn.classList.toggle('ready', choosing && stops.length > 0);
-  cancelBtn.hidden = !(choosing && stops.length);
+  const out = scout.state === 'out' || scout.state === 'scan';
+  cancelBtn.hidden = !(choosing || out);
+  cancelBtn.textContent = choosing ? '✕ Cancel' : '✕ Call back';
   scoutBtn.classList.toggle('choosing', choosing);
 }
 // How many spots are still out there. No clues about where: finding them is the fun part.
@@ -123,7 +125,10 @@ scout.onChange = state => {
   if (state === 'out') say(k === 1 ? `Your buddy is on its way${n > 1 ? ` to ${n} places` : ''}. Watch it go!` : `On to the next place${of}.`, 5);
   if (state === 'scan') { say(`Scanning under the snow…${of}`, 4); dropMarker(scout.stop); }
   if (state === 'back' || state === 'idle') clearMarkers();
-  if (state === 'back') {
+  if (state === 'back' && scout.recalled) {
+    const n = scout.lastFound.length;
+    say(`Scout cancelled: your buddy is heading home.${n ? ` It found ${n === 1 ? '1 spot' : n + ' spots'} on the way.` : ''}`, 6);
+  } else if (state === 'back') {
     const names = scout.lastFound.map(s => KINDS[s.kind].name);
     if (!names.length) say(left() ? `Nothing under the snow here. ${moreToFind()} Try somewhere new!` : moreToFind(), 9);
     else say(`Found ${names.length === 1 ? 'a spot' : names.length + ' spots'}: ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}!${haulTip(scout.lastFound)} ${moreToFind()}`, 10);
@@ -268,12 +273,42 @@ function renderBuildMenu() {
   });
 }
 function syncBuild() {
-  buildBtn.textContent = placing ? 'Cancel' : buildMenu.hidden ? 'Build' : 'Close';
+  buildBtn.textContent = placing ? '✕ Cancel' : buildMenu.hidden ? 'Build' : 'Close';
   buildBtn.classList.toggle('choosing', !!placing);
+  stopBuildBtn.hidden = !!placing || !buildMenu.hidden || !unfinished().length;
+}
+// ---------- cancelling a building that is waiting for the builder or going up ----------
+const unfinished = () => placed.filter(p => p.state === 'planned' || p.state === 'building');
+const stopBuildBtn = document.createElement('button');
+stopBuildBtn.type = 'button'; stopBuildBtn.className = 'cancelSmall'; stopBuildBtn.textContent = '✕ Stop building'; stopBuildBtn.hidden = true;
+buildBtn.before(stopBuildBtn);
+stopBuildBtn.onclick = () => { const list = unfinished(); if (list.length) showCancelCard(list[list.length - 1]); }; // the newest one first
+const goodsText = cost => Object.entries(cost).map(([g, n]) => `${n} ${GOODS[g] ? GOODS[g].label.toLowerCase() : g}`).join(' and ');
+function showCancelCard(site) {
+  const b = BUILDINGS[site.type], info = cancelInfo(site);
+  const status = site.state === 'building' ? `It is ${Math.round((site.progress || 0) * 100)}% built.` : 'The builder bot has not started it yet.';
+  const back = info.ok ? (Object.keys(info.refund).length ? `Cancel it and you get back ${goodsText(info.refund)}.` : 'Cancel it? It is almost done, so nothing would come back.') : info.why;
+  jobCard.innerHTML = `
+    <div class="big" aria-hidden="true">${b.icon || '🏗️'}</div>
+    <h2>${b.name}</h2>
+    <p>${status} ${back}</p>
+    <div class="row">${info.ok ? '<button type="button" class="stop" data-act="cancel">✕ Cancel building</button>' : ''}<button type="button" data-act="keep">Keep building</button></div>`;
+  jobCard.hidden = false;
+  const c = jobCard.querySelector('[data-act="cancel"]');
+  if (c) c.onclick = () => {
+    jobCard.hidden = true;
+    const now = cancelInfo(site);
+    if (!now.ok) { say(now.why, 5); return; }
+    dropSite(site); removeSite(site);
+    for (const [g, n] of Object.entries(now.refund)) addStock(g, n);
+    say(`${b.name} cancelled.${Object.keys(now.refund).length ? ' You got back ' + goodsText(now.refund) + '.' : ''}`, 6);
+    syncBuild(); saveGame();
+  };
+  jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
 }
 function stopPlacing() { placing = null; armed = null; ghost.visible = false; showCorridorPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
-  if (placing) { stopPlacing(); toast.hidden = true; return; }
+  if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); return; }
   if (choosing) setChoosing(false);
   if (hauling) setHauling(false);
   closeGoal(); // the goal card never sits over the build menu
@@ -283,6 +318,13 @@ buildBtn.onclick = () => {
 };
 onStockChange(() => { if (!buildMenu.hidden) renderBuildMenu(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !buildMenu.hidden) { buildMenu.hidden = true; syncBuild(); } });
+// Escape leaves whatever is being picked (placing a building, scout stops, haul spots) with nothing sent
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); }
+  else if (choosing) { setChoosing(false); say('Scouting cancelled. Nothing was sent.', 4); }
+  else if (hauling) { setHauling(false); say('Hauling cancelled. Nothing was sent.', 4); }
+});
 function placeAt(tile) {
   const check = showGhost(tile), b = BUILDINGS[placing];
   if (!check.ok) { armed = null; say(check.why, 5); return; }
@@ -386,7 +428,7 @@ work.onDeliver = ((before) => (good, amount, spot) => { progress.hauled[good] = 
 let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
-  checkMissions(); drawMissions(); checkArrivals(); checkGoal(); healthNews();
+  checkMissions(); drawMissions(); checkArrivals(); checkGoal(); healthNews(); syncBuild();
 }
 
 // ---------- colony health: the colony grows to the next level only while it stays healthy ----------
@@ -549,7 +591,7 @@ function openBuilding(tile) {
   const site = buildingAt(tile);
   if (!site) return false;
   const b = BUILDINGS[site.type];
-  if (site.state !== 'done') { say(`The ${b.name} is still being built.`, 4); return true; }
+  if (site.state !== 'done') { if (site.state === 'laying') say(`The ${b.name} is nearly finished: the builder bot is laying its ${b.corridor ? 'corridor' : 'conduit'}.`, 5); else showCancelCard(site); return true; }
   if (site.type === 'radioDish') { showDishCard(site); return true; }
   if (site.type === 'canteen') say(canteenNews(), 9); // what the kitchen is doing, and then the cook's job card
   if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
@@ -758,10 +800,13 @@ function go() {
   syncScout();
 }
 scoutBtn.onclick = () => {
-  if (choosing) { if (stops.length) go(); else { setChoosing(false); toast.hidden = true; } }
+  if (choosing) { if (stops.length) go(); else say('Tap a place on the snow for your buddy to scout, or press ✕ Cancel.', 5); }
   else if (canScout()) setChoosing(true);
 };
-cancelBtn.onclick = () => { setChoosing(false); toast.hidden = true; };
+cancelBtn.onclick = () => {
+  if (choosing) { setChoosing(false); say('Scouting cancelled. Nothing was sent.', 4); return; }
+  if (recallBuddy()) follow = false;
+};
 
 // ---------- hauling: press Haul, tap up to 3 found spots, then Go! ----------
 // The hauler drives to each spot in turn, loads up, and brings it all home in one trip.
@@ -788,11 +833,13 @@ function drawHaulMarks() {
 function syncHaul() {
   const free = freeHaulers().length;
   haulBtn.disabled = !free && !hauling;
-  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Cancel')
+  const out = outHaulers().length;
+  haulBtn.textContent = hauling ? (haulStops.length ? `Go! (${haulStops.length} ${haulStops.length === 1 ? 'spot' : 'spots'})` : 'Tap a spot')
     : !free ? 'All hauling…' : haulers.length > 1 ? `Haul (${free} free)` : 'Haul';
   haulBtn.classList.toggle('ready', hauling && haulStops.length > 0);
   haulBtn.classList.toggle('choosing', hauling && !haulStops.length);
-  haulCancel.hidden = !(hauling && haulStops.length);
+  haulCancel.hidden = !(hauling || out);
+  haulCancel.textContent = hauling ? '✕ Cancel' : out > 1 ? '✕ Recall haulers' : '✕ Recall hauler';
 }
 function setHauling(on, first = null) {
   if (on) { stopPlacing(); buildMenu.hidden = true; syncBuild(); if (choosing) setChoosing(false); }
@@ -827,10 +874,17 @@ function haulGo() {
   syncHaul();
 }
 haulBtn.onclick = () => {
-  if (hauling) { if (haulStops.length) haulGo(); else { setHauling(false); toast.hidden = true; } }
+  if (hauling) { if (haulStops.length) haulGo(); else say('Tap one of the glowing spots to haul from, or press ✕ Cancel.', 5); }
   else if (canHaul()) setHauling(true);
 };
-haulCancel.onclick = () => { setHauling(false); toast.hidden = true; };
+haulCancel.onclick = () => {
+  if (hauling) { setHauling(false); say('Hauling cancelled. Nothing was sent.', 4); return; }
+  const n = recallHaulers();
+  if (n) say(`Haul cancelled: ${n > 1 ? n + ' hauler bots are' : 'the hauler bot is'} heading home. Anything already loaded still gets delivered.`, 7);
+  syncHaul();
+};
+// a recalled sample trip can be tapped again
+work.onRecall = dropped => { for (const s of dropped) if (s.sample) s.sample.pending = false; };
 // tapping a found spot outside any mode is a shortcut: it starts a haul with that spot picked
 function collectFrom(tile) {
   const spot = spots.find(s => s.found && Math.hypot(s.x - tile.x, s.z - tile.z) < 2.2);

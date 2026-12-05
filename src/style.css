@@ -414,3 +414,6 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #missions { pointer-events: none; }
 #missions > * { pointer-events: auto; }
 #missions .missionsLabel { pointer-events: none; }
+/* Cancel / Call back / Recall / Stop building: a clear small button above its big one, easy to hit with a finger */
+.scout button.cancelSmall, #scoutCancel { min-height: 44px !important; }
+#jobCard .row button.stop { background: rgba(255, 120, 90, 0.22); border-color: #ff9a7a; }
