@@ -23,6 +23,7 @@ import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, 
 import { isExplored } from './game/fog.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
+import { currentIsland, goalProgress, stepProgress, stepWaiting, partState, newlyDone } from './game/islands.js';
 import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp } from './game/missions.js';
 import { roster, addColonist, nextSpecialty, arrivalsDue, START_CREW, SPECIALTIES, NAME_IDEAS } from './game/colonists.js';
 import { arrival, startArrival, newcomerGoesIn, updateShuttle } from './world/shuttle.js';
@@ -274,6 +275,7 @@ buildBtn.onclick = () => {
   if (placing) { stopPlacing(); toast.hidden = true; return; }
   if (choosing) setChoosing(false);
   if (hauling) setHauling(false);
+  closeGoal(); // the goal card never sits over the build menu
   buildMenu.hidden = !buildMenu.hidden;
   if (!buildMenu.hidden) { shownCat = null; renderBuildMenu(); }
   syncBuild();
@@ -349,6 +351,8 @@ function drawMissions() {
   pointsTag.innerHTML = `<span class="icon" aria-hidden="true">⭐</span><span class="n" aria-label="Science Points">${progress.points}</span>`;
   const keep = [...finishing.values()];
   missionsEl.innerHTML = '';
+  missionsEl.append(goalBanner, missionsLabel);
+  drawGoalBanner();
   for (const c of keep) missionsEl.append(c);
   for (const m of current()) {
     const n = Math.min(m.goal, m.count());
@@ -375,7 +379,74 @@ work.onDeliver = ((before) => (good, amount, spot) => { progress.hauled[good] = 
 let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
-  checkMissions(); drawMissions(); checkArrivals();
+  checkMissions(); drawMissions(); checkArrivals(); checkGoal();
+}
+
+// ---------- the Island Goal: what this island is building for the Starship ----------
+// A banner at the top of the missions reopens it; the card shows each step and how far along the island is.
+const goalBanner = document.createElement('button'); goalBanner.type = 'button'; goalBanner.id = 'goalBanner';
+const missionsLabel = document.createElement('div'); missionsLabel.className = 'missionsLabel'; missionsLabel.textContent = 'Missions';
+const goalCard = document.createElement('div'); goalCard.id = 'goalCard'; goalCard.hidden = true;
+goalCard.setAttribute('role', 'dialog'); goalCard.setAttribute('aria-label', 'Island Goal');
+document.body.append(goalCard);
+const pct = f => `${Math.round(f * 100)}%`;
+function drawGoalBanner() {
+  const isl = currentIsland(), f = goalProgress();
+  goalBanner.innerHTML = `<span class="ic" aria-hidden="true">${isl.icon}</span><span class="what"><small>Island Goal</small>${isl.shipPart}</span>`
+    + `<span class="pc">${pct(f)}</span><span class="gauge" aria-hidden="true"><span class="fill" style="width:${pct(f)}"></span></span>`;
+  goalBanner.title = `${isl.name}: ${isl.shipPart}. Tap to see the steps.`;
+}
+let lastGoalHtml = '';
+function drawGoalCard() {
+  const isl = currentIsland(), f = goalProgress();
+  const row = (s, k) => {
+    const p = stepProgress(s), done = p.frac >= 1, wait = stepWaiting(s);
+    const count = s.fill ? `${p.n} / ${p.of}` : s.level != null ? '' : `${p.n} / ${p.of}`;
+    let body = '';
+    if (s.checks) body = `<div class="checks">${s.checks.map(c => `<span class="${c.done() ? 'ok' : ''}"><i aria-hidden="true">${c.done() ? '✓' : c.icon}</i>${c.text}</span>`).join('')}</div>`;
+    if (s.parts) body = `<div class="parts">${s.parts.map(pt => {
+      const st = partState(pt);
+      const sub = st === 'built' ? 'Built' : st === 'open' ? 'Ready to build' : st === 'soon' ? 'Blueprint coming soon' : `Unlocks at colony level ${pt.level}`;
+      return `<div class="part ${st}"><span class="pi" aria-hidden="true">${st === 'locked' ? '🔒' : st === 'built' ? '✓' : pt.icon}</span><b>${pt.name}</b><small>${sub}</small></div>`;
+    }).join('')}</div>`;
+    if (s.fill) body = `<div class="tank"><span class="gauge"><span class="fill" style="width:${pct(p.frac)}"></span></span>${wait ? '<small>Opens when the Fuel Refinery is built</small>' : ''}</div>`;
+    const note = s.level != null ? `${s.note} · now ${LEVELS[progress.level].name}` : s.note || '';
+    return `<li class="${done ? 'done' : ''}${wait ? ' wait' : ''}"><span class="num" aria-hidden="true">${done ? '✓' : k + 1}</span>`
+      + `<div class="st"><div class="line"><b>${s.text}</b>${count ? `<span class="cnt">${count}</span>` : ''}</div>${note ? `<small>${note}</small>` : ''}${body}</div></li>`;
+  };
+  const html = `
+    <div class="top"><span class="big" aria-hidden="true">${isl.icon}</span><div class="ttl"><small>Island Goal · ${isl.name}</small><h2>${isl.shipPart}</h2></div><button type="button" class="x" aria-label="Close">✕</button></div>
+    <p class="goal">${isl.goal}</p>
+    <div class="overall"><span class="gauge" aria-hidden="true"><span class="fill" style="width:${pct(f)}"></span></span><span class="pc">${pct(f)}</span></div>
+    <ol>${isl.steps.map(row).join('')}</ol>
+    <p class="sci"><span aria-hidden="true">🔬</span> ${isl.science}</p>
+    <button type="button" class="go">${goalGreeting}Let's go!</button>`;
+  if (html === lastGoalHtml) return; // redraw only when something changed, so taps and focus are not lost
+  lastGoalHtml = html; goalCard.innerHTML = html;
+  goalCard.querySelector('.x').onclick = closeGoal;
+  goalCard.querySelector('.go').onclick = closeGoal;
+}
+let goalGreeting = ''; // "Welcome back!" on the button when a saved colony loads
+function openGoal(greeting = '') {
+  if (!buildMenu.hidden) { buildMenu.hidden = true; syncBuild(); } // the card never sits over the build menu
+  journal.hidden = true; toast.hidden = true;
+  goalGreeting = greeting;
+  drawGoalCard(); goalCard.hidden = false; goalBanner.classList.remove('new');
+}
+function closeGoal() { goalCard.hidden = true; if (goalGreeting) { goalGreeting = ''; drawGoalCard(); } }
+goalBanner.onclick = () => (goalCard.hidden ? openGoal() : closeGoal());
+addEventListener('keydown', e => { if (e.key === 'Escape') closeGoal(); });
+// steps the colony finishes get a cheer; the first look after loading only catches up quietly
+let goalPrimed = false;
+function checkGoal() {
+  const fresh = newlyDone();
+  if (goalPrimed && fresh.length) {
+    const s = fresh[fresh.length - 1];
+    say(`Island Goal step done: ${s.text}! Tap the 🚀 goal to see what's next.`, 8);
+    goalBanner.classList.add('new');
+  }
+  goalPrimed = true;
+  if (!goalCard.hidden) drawGoalCard();
 }
 drawMissions();
 
@@ -563,7 +634,7 @@ function drawJournal() {
 }
 journalBtn.onclick = () => {
   if (!journal.hidden) { journal.hidden = true; return; }
-  journalBtn.classList.remove('new'); drawJournal(); journal.hidden = false; toast.hidden = true;
+  journalBtn.classList.remove('new'); closeGoal(); drawJournal(); journal.hidden = false; toast.hidden = true;
   progress.journalOpened = true;
 };
 addEventListener('keydown', e => { if (e.key === 'Escape') journal.hidden = true; });
@@ -576,7 +647,7 @@ loadGame().then(({ loaded, unfinished }) => {
   for (const site of unfinished) sendBuilder(site);   // the builder bot carries on where it left off
   for (const good of Object.keys(stock)) addStock(good, 0); // refresh the counters
   syncScout(); drawMissions(); drawMetersHead();
-  if (loaded) say('Welcome back! Your colony is just as you left it.', 6);
+  checkGoal(); openGoal(loaded ? 'Welcome back! ' : ''); // the Island Goal greets every start
   startAutosave(10);
 });
 
