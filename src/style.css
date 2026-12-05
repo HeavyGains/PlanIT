@@ -306,3 +306,83 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #journal .fact.locked .ic { font: 600 1.4rem var(--font-display); color: var(--ink-dim); }
 #journal .fact.locked p { color: var(--ink-dim); }
 #jobCard .row button.go { background: rgba(255, 92, 154, 0.25); border-color: #ff7fb0; }
+/* Island Goal: a banner at the top of the missions column, and a card that shows the island's steps.
+   The card sits at the top centre and stops above the meters; it closes whenever the build menu opens. */
+#missions::before { content: none; }
+#missions .missionsLabel { font: 600 0.74rem var(--font-body); color: var(--ink-dim); letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 0 0 4px; }
+#goalBanner {
+  display: grid; grid-template-columns: 30px 1fr auto; grid-template-rows: auto 6px; column-gap: 9px; row-gap: 5px; align-items: center;
+  text-align: left; cursor: pointer; min-height: 52px; padding: 8px 12px; color: var(--ink); font: 600 1rem var(--font-display);
+  background: linear-gradient(180deg, rgba(40, 30, 60, 0.85), rgba(14, 30, 48, 0.85)); border: 1px solid rgba(255, 181, 74, 0.55);
+  border-radius: 14px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+#goalBanner:hover { border-color: var(--amber); }
+#goalBanner:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+#goalBanner .ic { grid-row: 1 / 3; font-size: 1.5rem; line-height: 1; text-align: center; }
+#goalBanner .what { display: flex; flex-direction: column; line-height: 1.15; }
+#goalBanner small { font: 600 0.68rem var(--font-body); color: var(--amber); letter-spacing: 0.05em; text-transform: uppercase; }
+#goalBanner .pc { color: var(--ink-dim); font: 600 0.9rem var(--font-body); font-variant-numeric: tabular-nums; }
+#goalBanner .gauge { grid-column: 2 / 4; }
+#goalBanner.new { box-shadow: 0 0 0 2px rgba(255, 211, 106, 0.45), 0 0 18px rgba(255, 211, 106, 0.5); animation: journalPulse 1.4s ease-in-out infinite; }
+#goalBanner .gauge, #goalCard .gauge { position: relative; display: block; height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#goalBanner .fill, #goalCard .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: linear-gradient(90deg, #ffb54a, #ffe08a); transition: width 0.4s; }
+
+#goalCard[hidden] { display: none; }
+#goalCard {
+  position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 14px);
+  width: min(470px, calc(100% - 32px)); box-sizing: border-box; overflow: hidden;
+  max-height: calc(100% - 226px); max-height: calc(100dvh - 226px - env(safe-area-inset-bottom, 0px)); /* stays above the meters */
+  padding: 12px 16px; color: var(--ink); font-family: var(--font-body);
+  background: rgba(10, 30, 45, 0.95); border: 1px solid rgba(255, 181, 74, 0.5); border-radius: 20px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+#goalCard .top { display: flex; align-items: center; gap: 10px; }
+#goalCard .big { font-size: 2rem; line-height: 1; }
+#goalCard .ttl { flex: 1; }
+#goalCard .ttl small { font: 600 0.72rem var(--font-body); color: var(--amber); letter-spacing: 0.05em; text-transform: uppercase; }
+#goalCard h2 { margin: 0; font: 600 1.35rem var(--font-display); line-height: 1.1; }
+#goalCard .x { width: 44px; height: 44px; flex: none; border-radius: 12px; font-size: 1.1rem; cursor: pointer; color: var(--ink); background: var(--glass); border: 1px solid var(--edge); }
+#goalCard .goal { margin: 4px 0 6px; font-size: 0.92rem; }
+#goalCard .overall { display: flex; align-items: center; gap: 10px; }
+#goalCard .overall .gauge { flex: 1; height: 10px; }
+#goalCard .overall .pc { font: 600 0.95rem var(--font-display); color: #ffe08a; min-width: 40px; text-align: right; }
+#goalCard ol { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#goalCard li { display: grid; grid-template-columns: 26px 1fr; gap: 9px; align-items: start; }
+#goalCard .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 0.85rem var(--font-display); border: 2px solid rgba(190, 220, 255, 0.55); color: var(--ink-dim); }
+#goalCard li.done .num { background: #7dffb0; border-color: #7dffb0; color: #10202c; }
+#goalCard li.done b { color: #c9ffdf; }
+#goalCard li.wait { opacity: 0.7; }
+#goalCard .line { display: flex; gap: 8px; align-items: baseline; }
+#goalCard .line b { flex: 1; font: 600 0.98rem var(--font-display); }
+#goalCard .cnt { color: var(--ink-dim); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+#goalCard li small { display: block; color: var(--ink-dim); font-size: 0.78rem; line-height: 1.3; }
+#goalCard .checks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+#goalCard .checks span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 6px; border-radius: 999px; font-size: 0.8rem; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--edge); }
+#goalCard .checks span.ok { border-color: #7dffb0; color: #c9ffdf; }
+#goalCard .checks i { font-style: normal; }
+#goalCard .parts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+#goalCard .part { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; padding: 4px 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--edge); }
+#goalCard .part .pi { font-size: 1.15rem; line-height: 1.2; }
+#goalCard .part b { font: 600 0.74rem var(--font-display); line-height: 1.15; }
+#goalCard .part small { font-size: 0.64rem; line-height: 1.2; }
+#goalCard .part.locked { border-style: dashed; opacity: 0.72; }
+#goalCard .part.soon { border-style: dashed; border-color: rgba(255, 181, 74, 0.5); }
+#goalCard .part.open { border-color: #8ff3ff; }
+#goalCard .part.built { border-color: #7dffb0; background: rgba(60, 160, 110, 0.2); }
+#goalCard .tank { margin-top: 6px; }
+#goalCard .tank .gauge { height: 8px; }
+#goalCard .tank small { margin-top: 3px; }
+#goalCard .sci { margin: 8px 0; padding: 6px 10px; border-radius: 10px; background: rgba(79, 216, 255, 0.1); border: 1px solid rgba(143, 243, 255, 0.3); font-size: 0.85rem; line-height: 1.35; }
+#goalCard .go { display: block; width: 100%; min-height: 46px; font: 600 1.1rem var(--font-display); color: #10202c; cursor: pointer;
+  background: linear-gradient(180deg, #ffd08a, #ffab45); border: 2px solid #fff0d6; border-radius: 14px; }
+#goalCard .go:focus-visible, #goalCard .x:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+@media (max-width: 640px) {
+  #missions .missionsLabel { display: none; }
+  #missions .mission:nth-child(n+3) { display: grid; }
+  #missions .mission ~ .mission ~ .mission { display: none; }
+  #goalBanner { min-height: 44px; padding: 6px 9px; font-size: 0.86rem; grid-template-columns: 22px 1fr auto; }
+  #goalBanner .ic { font-size: 1.15rem; }
+  #goalCard { max-height: none; }
+}
+@media (prefers-reduced-motion: reduce) { #goalBanner.new { animation: none; } }

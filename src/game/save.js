@@ -11,6 +11,7 @@ import { progress } from './missions.js';
 import { roster, setRoster } from './colonists.js';
 import { haulers, addHauler } from '../world/hauler.js';
 import { relinkJobs } from './jobs.js';
+import { goalSnapshot, restoreGoal } from './islands.js';
 
 const KEY = TEST_MODE ? 'planit-test-save-v1' : 'planit-save-v1';
 const VERSION = 1;
@@ -27,6 +28,7 @@ function snapshot() {
     colonists: roster.map(c => ({ ...c })),
     haulers: haulers.length,
     missions: { done: progress.done, points: progress.points, level: progress.level, hauled: progress.hauled, samples: progress.samples, calls: progress.calls || 0, journalOpened: !!progress.journalOpened },
+    goal: goalSnapshot(),
   };
 }
 
@@ -49,6 +51,7 @@ export async function loadGame() {
   if (data.colonists && data.colonists.length) setRoster(data.colonists);
   while (haulers.length < (data.haulers || 1)) if (!addHauler({ rollOut: false })) break;
   if (data.missions) Object.assign(progress, { ...data.missions, done: [...(data.missions.done || [])], hauled: { ...progress.hauled, ...(data.missions.hauled || {}) } });
+  restoreGoal(data.goal);
   const unfinished = [];
   reserveGround(data.buildings || []);
   for (const b of data.buildings || []) {
