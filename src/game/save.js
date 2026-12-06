@@ -24,7 +24,7 @@ function snapshot() {
     stock: { ...stock },
     life: { air: life.air, water: life.water, battery: life.battery },
     found: spots.map((s, i) => (s.found ? i : -1)).filter(i => i >= 0),
-    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}) })),
+    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}), ...(p.rot != null ? { rot: p.rot } : {}) })),
     fog: fogSnapshot(),
     colonists: roster.map(c => ({ ...c })),
     haulers: haulers.length,
@@ -59,7 +59,7 @@ export async function loadGame() {
   reserveGround(data.buildings || []);
   for (const b of data.buildings || []) {
     const tile = grid.byKey.get(b.i + ',' + b.j);
-    const site = tile && restoreBuilding(b.type, tile, b.done, b.dir);
+    const site = tile && restoreBuilding(b.type, tile, b.done, b.dir, Number.isInteger(b.rot) ? b.rot : null);
     // if a building no longer fits where it stood (a newer, bigger version), give back what it cost
     if (!site && BUILDINGS[b.type] && !TEST_MODE) for (const [good, n] of Object.entries(BUILDINGS[b.type].cost)) stock[good] = (stock[good] || 0) + n;
     if (site && !b.done) unfinished.push(site);

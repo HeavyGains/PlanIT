@@ -432,3 +432,13 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #jobCard .melt .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #3f9be0, #8fd8ff); transition: width 0.4s; }
 #jobCard .melt small { color: var(--ink-dim); font-size: 0.82rem; }
 #jobCard .sci { padding: 6px 10px; border-radius: 10px; background: rgba(79, 216, 255, 0.1); border: 1px solid rgba(143, 243, 255, 0.3); font-size: 0.84rem; line-height: 1.35; color: var(--ink); }
+
+/* the build bar: pops up beside the building being placed */
+#siteBar[hidden] { display: none; }
+#siteBar { position: fixed; left: 0; top: 0; z-index: 12; display: flex; gap: 8px; padding: 8px; border-radius: 18px; background: rgba(10, 30, 45, 0.9); border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); will-change: transform; }
+#siteBar button { font: 600 1rem var(--font-display); min-height: 48px; padding: 0 16px; border-radius: 13px; cursor: pointer; color: var(--ink); background: var(--glass); border: 1px solid var(--edge); white-space: nowrap; touch-action: manipulation; }
+#siteBar button[hidden] { display: none; }
+#siteBar button:hover { border-color: var(--amber); }
+#siteBar button.ok { background: rgba(60, 200, 140, 0.28); border-color: #7dffb0; }
+#siteBar button.ok.off { background: rgba(255, 255, 255, 0.06); border-color: var(--edge); color: var(--ink-dim); }
+#siteBar button.x { background: rgba(255, 120, 90, 0.18); border-color: #ff9a7a; }

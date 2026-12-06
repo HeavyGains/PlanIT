@@ -20,6 +20,9 @@ const pt = a => ({ x: a[0], z: a[1] });
 const INSIDE = () => pt(AIRLOCK.at(10.2)), DOORSTEP = () => pt(AIRLOCK.at(11.4));
 
 // Where a worker stands at this building, and the waypoints that take them the last few steps there.
+// A point given in the greenhouse's own frame (door end at local +x), turned the way the greenhouse was turned.
+const ghTurn = gh => (gh.rot || 0) * Math.PI / 2;
+const ghPt = (gh, lx, lz) => { const a = ghTurn(gh), c = Math.cos(a), s = Math.sin(a); return { x: gh.x + lx * c + lz * s, z: gh.z - lx * s + lz * c }; };
 function workSpot(site) {
   if (site.type === 'canteen') {
     const cr = canteenRoute(site);
@@ -29,9 +32,9 @@ function workSpot(site) {
   if (site.type === 'greenhouse') {
     // up the ramp, through the door, and in to the middle of the walkway, facing a bed
     return {
-      approach: { x: site.x + GH_L / 2 + 0.14 + GH.ramp, z: site.z },  // the foot of the ramp, between the two porch tiles
-      last: [{ x: site.x + GH_L / 2 - 0.3, z: site.z }, { x: site.x + 0.1, z: site.z - 0.05 }],
-      facing: Math.PI,  // toward the bed on the -z side
+      approach: ghPt(site, GH_L / 2 + 0.14 + GH.ramp, 0),  // the foot of the ramp, between the two porch tiles
+      last: [ghPt(site, GH_L / 2 - 0.3, 0), ghPt(site, 0.1, -0.05)],
+      facing: Math.PI + ghTurn(site),  // toward the bed on the local -z side
       tile: null, gh: site,
     };
   }
@@ -136,8 +139,9 @@ export const workerFigures = figures; // (for testing from the browser console)
 // The ground height under a walker: the greenhouse floor is a step up, reached by its ramp.
 function groundY(x, z, gh) {
   if (!gh) return 0;
-  const dx = x - gh.x;
-  if (Math.abs(z - gh.z) > 1.45 || dx < -GH_L / 2) return 0;
+  const a = ghTurn(gh), wx = x - gh.x, wz = z - gh.z;
+  const dx = wx * Math.cos(a) - wz * Math.sin(a), dz = wx * Math.sin(a) + wz * Math.cos(a); // in the greenhouse's own frame
+  if (Math.abs(dz) > 1.45 || dx < -GH_L / 2) return 0;
   const sill = GH_L / 2 + 0.14, foot = sill + GH.ramp;
   if (dx <= sill) return GH.floor;
   if (dx >= foot) return 0;
@@ -162,7 +166,7 @@ export function updateWorkers(t, dt) {
   for (const f of figures.values()) for (const gh of [f.gh, f.ghPrev]) {
     if (!gh) continue;
     houses.add(gh);
-    if (f.state !== 'work' && Math.hypot(f.g.position.x - (gh.x + GH_L / 2 + 0.1), f.g.position.z - gh.z) < 1.7) open.add(gh);
+    if (f.state !== 'work') { const d = ghPt(gh, GH_L / 2 + 0.1, 0); if (Math.hypot(f.g.position.x - d.x, f.g.position.z - d.z) < 1.7) open.add(gh); }
   }
   for (const gh of houses) gh.doorOpen = open.has(gh) ? 1 : 0;
   // the Canteen's door slides open while someone walks through it

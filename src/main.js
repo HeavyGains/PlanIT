@@ -16,7 +16,7 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS, recallBuddy } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
-import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview } from './game/buildings.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview, canTurn } from './game/buildings.js';
 import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK } from './game/refinery.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
@@ -66,7 +66,7 @@ initGrid({
   onPick: t => { if (!t) { if (choosing || hauling || placing) say('That is past the edge of the island. Tap the snow!', 4); return; } if (placing) placeAt(t); else if (choosing) addStop(t); else if (hauling) addHaulStop(t); else if (!openBuilding(t) && !sampleFrom(t)) collectFrom(t); },
   onHover: t => {
     aim.visible = choosing && !!t; if (t) aim.position.set(t.x, 0.14, t.z);
-    if (placing && lastPointer !== 'touch') showGhost(t);
+    if (placing && !picked && lastPointer !== 'touch') showGhost(anchorFor(placing, t));
     if (!t) { hint.textContent = hintText; return; }
     // a finished building says who works there
     const bld = !placing && !choosing && !hauling && buildingAt(t);
@@ -162,18 +162,33 @@ for (const good of Object.keys(GOODS)) showCount(good);
 // ---------- building ----------
 const buildBtn = document.getElementById('build'), buildMenu = document.getElementById('buildMenu');
 let placing = null;        // the building type being placed, or null
-let armed = null;          // on a touch screen: the tile tapped once, waiting for a second tap to confirm
+let picked = null;         // the spot chosen for the building (its corner tile), where the build bar pops up
+let turn = null;           // the quarter turns the player has given it (null until they tap Rotate: the game picks the best way)
+let shownTurn = 0;         // the way the ghost faces right now
 let lastPointer = 'mouse';
 canvas.addEventListener('pointerdown', e => { lastPointer = e.pointerType; });
 // a see-through outline of the building that follows the pointer: blue where it can go, orange where it can't
 const ghost = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.32, depthWrite: false }));
 ghost.visible = false; ghost.renderOrder = 9; island.add(ghost);
+// a small arrow on the snow in front of the ghost shows which way the building will face (where its door is)
+const arrowShape = new THREE.Shape(); arrowShape.moveTo(0.34, 0); arrowShape.lineTo(-0.22, 0.3); arrowShape.lineTo(-0.1, 0); arrowShape.lineTo(-0.22, -0.3); arrowShape.lineTo(0.34, 0);
+const arrowGeo = new THREE.ShapeGeometry(arrowShape); arrowGeo.rotateX(-Math.PI / 2);
+const arrow = new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+arrow.visible = false; arrow.renderOrder = 10; island.add(arrow);
+// The building is centred on the tapped tile: this is the corner tile its footprint starts from.
+function anchorFor(type, t) { if (!t) return null; const off = Math.floor((BUILDINGS[type].size - 1) / 2); return grid.byKey.get((t.i - off) + ',' + (t.j - off)) || null; }
 function showGhost(tile) {
+  arrow.visible = false;
   if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); return null; }
-  const check = checkPlace(placing, tile), c = footprintCentre(placing, tile);
+  const check = checkPlace(placing, tile, { rot: turn }), c = footprintCentre(placing, tile);
   const n = BUILDINGS[placing].size / 2;
   ghost.position.set(c.x, 0.76, c.z); ghost.scale.set(n, 1, n); ghost.visible = true;
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
+  if (canTurn(placing)) { // its front (where the door is) turns with it
+    shownTurn = turn ?? check.turn ?? 0;
+    const yaw = shownTurn * Math.PI / 2;
+    arrow.position.set(c.x + Math.cos(yaw) * (n + 0.5), 0.13, c.z - Math.sin(yaw) * (n + 0.5)); arrow.rotation.y = yaw; arrow.visible = true;
+  }
   showCorridorPreview(corridorFor(check)); // a home shows the corridor it would get
   showRefineryPreview(check);              // the Ice Melter shows the whole Fuel Refinery site it would pick
   return check;
@@ -228,7 +243,7 @@ function cardFor(type) {
       const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (press Haul, then tap ${where[good]})`);
       say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
     }
-    placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
+    placing = type; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
     say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.`
       : b.refinery ? `Pick the Fuel Refinery's site! The ${b.name} goes at one end, and the dashed outline shows room for all 5 parts. It needs a long strip of open, scouted snow. Blue means it fits.`
       : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 12);
@@ -318,7 +333,7 @@ function showCancelCard(site) {
   };
   jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
 }
-function stopPlacing() { placing = null; armed = null; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
+function stopPlacing() { placing = null; picked = null; turn = null; siteBar.hidden = true; arrow.visible = false; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
   if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); return; }
   if (choosing) setChoosing(false);
@@ -337,17 +352,66 @@ addEventListener('keydown', e => {
   else if (choosing) { setChoosing(false); say('Scouting cancelled. Nothing was sent.', 4); }
   else if (hauling) { setHauling(false); say('Hauling cancelled. Nothing was sent.', 4); }
 });
-function placeAt(tile) {
-  const check = showGhost(tile), b = BUILDINGS[placing];
-  if (!check.ok) { armed = null; say(check.why, 5); return; }
-  // with a finger there is no hover, so the first tap shows the outline and the second tap confirms
-  // with a finger there is no hover, so the first tap shows the outline and the second tap confirms; a mouse or pen just clicks
-  if (lastPointer === 'touch' && armed !== tile) { armed = tile; say(`Tap again to build the ${b.name} here.`, 6); return; }
-  const site = place(placing, tile);
+// ---------- the build bar: tap a spot, and Rotate, Build here and Cancel pop up right beside it ----------
+// (Tapping another spot moves the building there. On a PC, R turns it too.)
+const siteBar = document.createElement('div'); siteBar.id = 'siteBar'; siteBar.hidden = true;
+siteBar.setAttribute('role', 'toolbar'); siteBar.setAttribute('aria-label', 'Place the building');
+siteBar.innerHTML = '<button type="button" data-act="turn">⟳ Rotate</button><button type="button" class="ok" data-act="build">✓ Build here</button><button type="button" class="x" data-act="cancel">✕ Cancel</button>';
+document.body.append(siteBar);
+let siteCheck = null;
+function placeAt(t) { // a tap or click on the snow while placing picks the spot
+  picked = anchorFor(placing, t);
+  siteCheck = showGhost(picked);
+  syncSiteBar(); siteBar.hidden = false; placeSiteBar();
+  if (siteCheck && !siteCheck.ok) say(siteCheck.why, 6);
+  else say(BUILDINGS[placing].refinery ? 'Tap ⟳ Rotate to choose which way the Fuel Refinery row runs (the arrow), then ✓ Build here.' : 'Tap ⟳ Rotate to turn it (the arrow shows where its door faces), then ✓ Build here.', 6);
+}
+function syncSiteBar() {
+  const ok = !!(siteCheck && siteCheck.ok);
+  siteBar.querySelector('[data-act="build"]').classList.toggle('off', !ok);
+  siteBar.querySelector('[data-act="build"]').setAttribute('aria-disabled', String(!ok));
+  siteBar.querySelector('[data-act="turn"]').hidden = !canTurn(placing);
+}
+function turnBuilding() {
+  if (!placing) return;
+  if (!canTurn(placing)) { say(`The ${BUILDINGS[placing].name} cannot be turned yet: the game picks its door for now.`, 5); return; }
+  turn = ((turn ?? shownTurn) + 1) % 4;
+  if (picked) { siteCheck = showGhost(picked); syncSiteBar(); } else if (grid.hover) showGhost(anchorFor(placing, grid.hover));
+}
+function buildHere() {
+  const b = BUILDINGS[placing];
+  siteCheck = showGhost(picked); syncSiteBar();
+  if (!siteCheck || !siteCheck.ok) { say(siteCheck ? siteCheck.why : 'Tap the snow to pick a spot first.', 6); return; }
+  const site = place(placing, picked, { rot: turn });
   if (!site) { say('That did not work. Try another place.', 4); return; }
   sendBuilder(site);
   say(`The builder bot is on its way to build the ${b.name}.`, 6);
   stopPlacing();
+}
+siteBar.querySelector('[data-act="turn"]').onclick = turnBuilding;
+siteBar.querySelector('[data-act="build"]').onclick = buildHere;
+siteBar.querySelector('[data-act="cancel"]').onclick = () => { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); };
+addEventListener('keydown', e => { if ((e.key === 'r' || e.key === 'R') && placing && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) turnBuilding(); });
+// The bar sits just below the building on screen (or just above it), and never covers the meters or the buttons.
+const keepClear = () => ['#meters', '.bar', '.scout', '#stock', '#missions', '#goalBanner', '#healthRow'].map(q => document.querySelector(q)).filter(Boolean).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0); // (fixed panels have no offsetParent, so measure them)
+const screenAt = (x, y, z) => { const v = island.localToWorld(new THREE.Vector3(x, y, z)).project(camera), r = canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 }; };
+function placeSiteBar() {
+  if (siteBar.hidden || !picked) return;
+  const c = footprintCentre(placing, picked), n = BUILDINGS[placing].size / 2;
+  const w = siteBar.offsetWidth, h = siteBar.offsetHeight, W = innerWidth, H = innerHeight;
+  const low = screenAt(c.x, 0, c.z + n), high = screenAt(c.x, 1.9, c.z);
+  const clear = keepClear(), hits = (x, y) => clear.some(r => x < r.right + 6 && x + w > r.left - 6 && y < r.bottom + 6 && y + h > r.top - 6);
+  const fit = (x, y) => [Math.max(8, Math.min(W - w - 8, x)), Math.max(8, Math.min(H - h - 8, y))];
+  const tries = [[low.x - w / 2, low.y + 18], [high.x - w / 2, high.y - h - 14]];
+  let best = null;
+  for (const [x0, y0] of tries) { const [x, y] = fit(x0, y0); if (!hits(x, y)) { best = [x, y]; break; } }
+  if (!best) { // slide sideways, away from whatever is in the way
+    for (const [x0, y0] of tries) for (let dx = 40; dx < W && !best; dx += 40) for (const sgn of [1, -1]) {
+      const [x, y] = fit(x0 + sgn * dx, y0); if (!hits(x, y)) { best = [x, y]; break; }
+    }
+  }
+  const [x, y] = best || fit(tries[0][0], tries[0][1]);
+  siteBar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 // Test mode: a TEST button in the counters. Tap it to jump the colony straight to a level, for trying later steps quickly.
 if (TEST_MODE) {
@@ -996,6 +1060,7 @@ function tick() {
   updateHealth(dt * m, progress.level + 1);
   updateRefinery(dt * m);
   updateMissions(dt);
+  placeSiteBar();
   updateResources(t * m, dt);
   updateFog(t * m);
   if (follow) { // glide the view along with the buddy
