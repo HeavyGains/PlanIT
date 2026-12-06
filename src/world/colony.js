@@ -1,4 +1,4 @@
-// The starting colony: habitat dome with its room, airlock, tank, flag, lamps, astronauts and the ice cave.
+// The starting colony: habitat dome with its room, airlock, flag, lamps, astronauts and the ice cave.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { rand, rr } from '../core.js';
@@ -17,7 +17,6 @@ base.scale.setScalar(HAB);
 const hab = (x, z) => [BASE.x + x * HAB, BASE.z + z * HAB];
 island.add(base);
 block(BASE.x, BASE.z, 6.5);            // dome
-block(...hab(-3.6, 0.8), 2.3);         // storage tank
 block(...hab(0, 3.4), 0.8);            // cargo case
 {
   const DR = 2.8;
@@ -122,14 +121,6 @@ block(...hab(0, 3.4), 0.8);            // cargo case
   const spill = new THREE.PointLight(0xffb066, 18, 15, 2);
   spill.position.set(0, 1.0, 3.0); base.add(spill);
 
-  // storage tank
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.0, 20), paintedMetal);
-  tank.position.set(-3.6, 1.0, 0.8); tank.castShadow = true; base.add(tank);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(1.0, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), paintedMetal);
-  cap.scale.y = 0.35; cap.position.set(-3.6, 2.0, 0.8); base.add(cap);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.05), amberGlow);
-  stripe.position.set(-3.6, 1.3, 1.82); base.add(stripe);
-
   // flag
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 4.2, 6), darkMetal);
   pole.position.set(-2.2, 2.1, -1.2); base.add(pole);
@@ -158,7 +149,7 @@ function lamp(x, z) {
   g.add(p, b); g.position.set(x, 0, z); g.scale.set(1.1, 1.45, 1.1); island.add(g);
   block(x, z, 0.3);
 }
-// lamps by the tank and on the open ground east of the dome (the airlock adds its own pair)
+// lamps west of the dome and on the open ground east of the dome (the airlock adds its own pair)
 lamp(-9.2, 4.2); lamp(8.2, 0.2);
 
 // ice cave with purple glow
@@ -273,7 +264,6 @@ export const colonistModel = new Promise(resolve => {
   }
   astronaut(...AIRLOCK.greet, AIRLOCK.angle);   // just outside the airlock
   astronaut(8.0, 5.6, 2.2);                     // looking out over the building ground
-  astronaut(-8.6, 3.0, -2.4);                   // by the storage tank
   // the model file loads a moment after the page opens; each colonist appears as soon as it arrives
   colonistModel.then(model => spots.forEach(g => g.add(model.clone())));
 }
