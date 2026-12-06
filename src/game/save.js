@@ -4,7 +4,7 @@
 import { stock, TEST_MODE } from './inventory.js';
 import { life } from './life.js';
 import { spots, revealNow } from './resources.js';
-import { placed, restoreBuilding, reserveGround, releaseGround, BUILDINGS } from './buildings.js';
+import { placed, restoreBuilding, reserveGround, releaseGround, BUILDINGS, setCorridorRules, CORRIDOR_RULES } from './buildings.js';
 import { fogSnapshot, fogRestore } from './fog.js';
 import { grid } from '../grid.js';
 import { progress } from './missions.js';
@@ -24,7 +24,7 @@ function snapshot() {
     stock: { ...stock },
     life: { air: life.air, water: life.water, battery: life.battery },
     found: spots.map((s, i) => (s.found ? i : -1)).filter(i => i >= 0),
-    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}), ...(p.rot != null ? { rot: p.rot } : {}), ...(p.from && p.state !== 'done' ? { from: p.from } : {}) })),
+    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}), ...(p.rot != null ? { rot: p.rot } : {}), ...(p.from && p.state !== 'done' ? { from: p.from } : {}), ...(p.cr ? { cr: p.cr } : {}) })),
     fog: fogSnapshot(),
     colonists: roster.map(c => ({ ...c })),
     haulers: haulers.length,
@@ -59,6 +59,7 @@ export async function loadGame() {
   reserveGround(data.buildings || []);
   for (const b of data.buildings || []) {
     const tile = grid.byKey.get(b.i + ',' + b.j);
+    setCorridorRules(b.cr || 1); // a home's corridor is laid out by the rules it was built under (older saves: rules 1)
     let site = tile && restoreBuilding(b.type, tile, b.done, b.dir, Number.isInteger(b.rot) ? b.rot : null);
     // a building that was on the move: if it no longer fits at its new spot, it stays (finished) where it came from
     const from = b.from && Number.isInteger(b.from.i) && Number.isInteger(b.from.j) ? b.from : null;
@@ -68,6 +69,7 @@ export async function loadGame() {
     if (!site && BUILDINGS[b.type] && !TEST_MODE) for (const [good, n] of Object.entries(BUILDINGS[b.type].cost)) stock[good] = (stock[good] || 0) + n;
     if (site && !b.done) unfinished.push(site);
   }
+  setCorridorRules(CORRIDOR_RULES);
   releaseGround();
   relinkJobs(); // workers back at their buildings
   return { loaded: true, unfinished };
