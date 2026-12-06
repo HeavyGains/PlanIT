@@ -50,7 +50,7 @@ export const BUILDINGS = {
     fact: 'A dome is a strong shape: it spreads the weight of snow all the way round, like an igloo. Round homes also have less wall for heat to escape through, so they stay warm.',
   },
   storage: {
-    name: 'Storage Depot', icon: '📦', cost: { ice: 14, algae: 2 }, size: 3, pipe: 0xc2cfe0, source: null, buildTime: 14,
+    name: 'Storage Depot', icon: '📦', cost: { ice: 14, algae: 2 }, size: 4, pipe: 0xc2cfe0, source: null, buildTime: 14,
     stages: ['pouring the floor and stacking the first crates', 'raising the arched frame', 'fitting the metal skin, the big door and the store gauges'],
     blurb: 'A big arched shed. Each one holds 60 more ice, 30 more algae and 8 more glow crystals. Build it on any open, scouted snow.',
     fact: 'Explorers in Antarctica keep food and fuel in round-roofed sheds like this. The curved roof is strong, and snow slides off it, so a blizzard cannot crush it!',
@@ -553,16 +553,19 @@ function buildModel(type) {
     // An arched store shed lying east to west, with a roll-up door at the east end, crates by the west end, and three glass
     // gauges on its south side that fill up with the colony's ice, algae and glow crystals.
     // Built in three stages: floor, arched frame, then the skin with its door and gauges.
-    g.children[0].scale.set(1.45, 1, 1.45);
+    // It is drawn in small units and grown by K, so it stands about 1.9 m tall on its 4x4 m pad, with a roll-up door
+    // about 1.2 m tall and 1.5 m wide: big enough for a hauler bot to drive in.
+    const K = 1.7, Y = y => 0.14 + (y - 0.14) * K; // (everything grows up from the top of the pad)
+    g.children[0].scale.set(2.0, 1, 2.0);
     const stages = [];
-    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
-    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
-    const R = 0.95, L = 2.1, F = 0.2, side = paintedMetal.clone(); side.side = THREE.DoubleSide;
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = Y(y0); g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { geo.scale(K, K, K); const m = new THREE.Mesh(geo, mat); m.position.set(x * K, (y - y0) * K, z * K); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const R = 0.9, L = 1.7, F = 0.2, side = paintedMetal.clone(); side.side = THREE.DoubleSide;
     const s0 = stage(0.14);                                                                                 // the floor and the first crates
     put(s0, 0.14, new RoundedBoxGeometry(L + 0.16, F - 0.14 + 0.02, 2 * R + 0.12, 2, 0.02), darkMetal, 0, (F + 0.14) / 2, 0);
-    for (const [z, y, r] of [[0.55, 0, 0.2], [0.18, 0, -0.15], [0.36, 0.26, 0.1]]) {
-      const c = put(s0, 0.14, new RoundedBoxGeometry(0.26, 0.26, 0.26, 2, 0.03), composite, -1.21, 0.27 + y, z); c.rotation.y = r;
-      put(s0, 0.14, new THREE.BoxGeometry(0.27, 0.04, 0.27), metal, -1.21, 0.27 + y, z).rotation.y = r;   // a strap round each crate
+    for (const [z, y, r] of [[0.5, 0, 0.12], [0.18, 0, -0.1], [0.34, 0.26, 0.06]]) {
+      const c = put(s0, 0.14, new RoundedBoxGeometry(0.26, 0.26, 0.26, 2, 0.03), composite, -1.02, 0.27 + y, z); c.rotation.y = r;
+      put(s0, 0.14, new THREE.BoxGeometry(0.27, 0.04, 0.27), metal, -1.02, 0.27 + y, z).rotation.y = r;   // a strap round each crate
     }
     const s1 = stage(F);                                                                                    // the arched frame
     for (let k = 0; k < 5; k++) {
@@ -579,14 +582,14 @@ function buildModel(type) {
     put(s2, F, new THREE.BoxGeometry(0.03, 0.05, 0.6), glowMat(0xc2cfe0), L / 2 + 0.03, F + 0.8, 0);         // light over the door
     put(s2, F, new THREE.CylinderGeometry(0.1, 0.12, 0.12, 12), darkMetal, -0.4, F + R + 0.03, 0);          // roof vent
     const gaugeGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.28, roughness: 0.05, depthWrite: false });
-    put(s2, F, new RoundedBoxGeometry(0.9, 0.78, 0.06, 2, 0.02), darkMetal, 0, F + 0.4, R + 0.17);           // the gauge board
+    put(s2, F, new RoundedBoxGeometry(0.9, 0.78, 0.06, 2, 0.02), darkMetal, 0, F + 0.4, R + 0.12);           // the gauge board
     const gauges = [];
     [['ice', 0x7fd8ff], ['algae', 0x7dffb0], ['crystal', 0xffd36a]].forEach(([good, hex], k) => {
       const x = -0.28 + k * 0.28;
-      put(s2, F, new THREE.CylinderGeometry(0.075, 0.075, 0.6, 14), gaugeGlass, x, F + 0.42, R + 0.24).castShadow = false;
+      put(s2, F, new THREE.CylinderGeometry(0.075, 0.075, 0.6, 14), gaugeGlass, x, F + 0.42, R + 0.19).castShadow = false;
       const geo = new THREE.CylinderGeometry(0.058, 0.058, 0.58, 12); geo.translate(0, 0.29, 0);       // grows up from its foot
-      const fill = put(s2, F, geo, glowMat(hex), x, F + 0.13, R + 0.24); fill.material.emissiveIntensity = 0.8;
-      for (const y of [0.11, 0.73]) put(s2, F, new THREE.CylinderGeometry(0.09, 0.09, 0.04, 14), metal, x, F + y, R + 0.24); // caps
+      const fill = put(s2, F, geo, glowMat(hex), x, F + 0.13, R + 0.19); fill.material.emissiveIntensity = 0.8;
+      for (const y of [0.11, 0.73]) put(s2, F, new THREE.CylinderGeometry(0.09, 0.09, 0.04, 14), metal, x, F + y, R + 0.19); // caps
       gauges.push({ fill, good });
     });
     g.userData.stages = stages; g.userData.gauges = gauges;
@@ -1324,7 +1327,7 @@ export function restoreBuilding(type, tile, done, dir = null) {
   let site = place(type, tile, { restoring: true, dir: ROW[dir] ? dir : null });
   // older saves had a smaller greenhouse: if the new, bigger one does not fit where it stood, try a step to each side
   for (const [di, dj] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2], [-2, -1], [-1, -2], [-2, -2]]) {
-    if (site || type !== 'greenhouse') break;
+    if (site || !['greenhouse', 'storage'].includes(type)) break; // (both grew bigger)
     const t = tileIJ(tile.i + di, tile.j + dj);
     if (t) site = place(type, t, { restoring: true });
   }
