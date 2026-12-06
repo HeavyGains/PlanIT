@@ -7,7 +7,7 @@ import { AIRLOCK } from './colony.js';
 import { block } from '../grid.js';
 import { findPath } from '../game/pathfind.js';
 import { makeTrackedBot, makeDriver, botMats } from './bots.js';
-import { BUILDINGS } from '../game/buildings.js';
+import { BUILDINGS, packedUp } from '../game/buildings.js';
 
 const SPEED = 3.0;        // metres per second
 const BUILD_TIME = 5.0;   // seconds to assemble a building
@@ -29,6 +29,11 @@ part(new THREE.SphereGeometry(0.1, 12, 10), accent, 0, 0, 0, elbow);
 part(new RoundedBoxGeometry(0.1, 0.56, 0.1, 2, 0.03), shell, 0, 0.28, 0, elbow);                  // forearm
 part(new THREE.CylinderGeometry(0.035, 0.07, 0.16, 10), dark, 0, 0.62, 0, elbow);                 // tool head
 const spark = part(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xffd36a, emissiveIntensity: 0 }), 0, 0.72, 0, elbow);
+// a packed-up building rides on the deck while it is being moved
+const load = new THREE.Group(); load.position.set(0, 0.86, 0.16); load.visible = false; body.add(load);
+const crateMat = new THREE.MeshStandardMaterial({ color: 0x8a96a8, roughness: 0.6, metalness: 0.3 });
+part(new RoundedBoxGeometry(0.5, 0.3, 0.4, 2, 0.04), crateMat, 0, 0.15, 0, load);
+for (const x of [-0.16, 0.16]) part(new THREE.BoxGeometry(0.05, 0.31, 0.41), new THREE.MeshStandardMaterial({ color: 0x35c6b8, roughness: 0.5 }), x, 0.15, 0, load); // straps
 // arm at rest: folded back over the deck
 const REST = { shoulder: -1.05, elbow: 2.2 };
 shoulder.rotation.x = REST.shoulder; elbow.rotation.x = REST.elbow;
@@ -42,7 +47,7 @@ block(HOME.x, HOME.z, 0.6, 'parking');
 const drive = makeDriver(builder, SPEED, bot.roll);
 
 // ---------- its work ----------
-// state: 'idle' | 'go' (driving to a site) | 'build' | 'lay' (laying the conduit) | 'back'
+// state: 'idle' | 'goPack' / 'pack' (packing up a building that is being moved) | 'go' (driving to a site) | 'build' | 'lay' (laying the conduit) | 'back'
 export const crew = { state: 'idle', queue: [], site: null, timer: 0, onChange: null, onDone: null, onStage: null };
 const setState = s => { crew.state = s; crew.onChange && crew.onChange(s); };
 
@@ -56,7 +61,7 @@ export function sendBuilder(site) {
 export function dropSite(site) {
   const i = crew.queue.indexOf(site);
   if (i >= 0) crew.queue.splice(i, 1);
-  if (crew.site === site) { crew.site = null; next(); }
+  if (crew.site === site) { crew.site = null; load.visible = false; next(); }
   else crew.onChange && crew.onChange(crew.state);
 }
 function next() {
@@ -67,18 +72,37 @@ function next() {
     drive.follow(path); setState('back'); return;
   }
   crew.site = site;
-  // park beside the site: the nearest open tile to its edge, on the side the builder comes from
-  const dx = builder.position.x - site.x, dz = builder.position.z - site.z, l = Math.hypot(dx, dz) || 1;
-  const path = findPath(builder.position.x, builder.position.z, site.x + dx / l * 2.3, site.z + dz / l * 2.3) || [];
+  const packing = site.pack && !site.pack.done; // a building on the move: first go and pack up the old one
+  driveTo(packing ? site.pack : site);
+  setState(packing ? 'goPack' : 'go');
+}
+// park beside a spot: the nearest open tile to its edge, on the side the builder comes from
+function driveTo(at) {
+  const dx = builder.position.x - at.x, dz = builder.position.z - at.z, l = Math.hypot(dx, dz) || 1;
+  const reach = 2.3;
+  const path = findPath(builder.position.x, builder.position.z, at.x + dx / l * reach, at.z + dz / l * reach) || [];
   drive.follow(path);
-  setState('go');
 }
 const ease = (cur, want, dt, rate = 5) => cur + (want - cur) * Math.min(1, dt * rate);
 
 export function updateBuilder(t, dt) {
   let arm = REST, welding = false;
-  if (crew.state === 'go') {
-    if (drive.step(dt)) { crew.timer = 0; crew.site.state = 'building'; crew.site.group.visible = true; setState('build'); }
+  if (crew.state === 'goPack') {
+    if (drive.step(dt)) { crew.timer = 0; setState('pack'); }
+  } else if (crew.state === 'pack') { // the reverse of building: the conduit rolls up, then it folds down stage by stage
+    const s = crew.site, pk = s.pack, T = Math.max(3, (BUILDINGS[s.type].buildTime || BUILD_TIME) * 0.5);
+    crew.timer += dt;
+    drive.turnToward(Math.atan2(pk.x - builder.position.x, pk.z - builder.position.z), dt);
+    const p = Math.min(1, crew.timer / T), roll = Math.min(1, p / 0.3), fold = Math.max(0, (p - 0.3) / 0.7);
+    if (pk.segs) pk.segs.forEach((h, i) => { h.visible = i < Math.ceil(pk.segs.length * (1 - roll)); });
+    const st = pk.group.userData.stages, left = 1 - fold;
+    if (st) st.forEach((sg, k) => { const f = Math.min(1, Math.max(0, left * st.length - k)); sg.visible = f > 0; sg.scale.y = Math.max(0.02, f); });
+    else pk.group.scale.set(1, Math.max(0.02, left), 1);
+    arm = { shoulder: 0.75 + Math.sin(t * 5) * 0.28, elbow: 0.55 + Math.sin(t * 7 + 1) * 0.35 };
+    welding = true;
+    if (p >= 1) { packedUp(s); load.visible = true; driveTo(s); setState('go'); }
+  } else if (crew.state === 'go') {
+    if (drive.step(dt)) { load.visible = false; crew.timer = 0; crew.site.state = 'building'; crew.site.group.visible = true; setState('build'); }
   } else if (crew.state === 'build') {
     const s = crew.site;
     crew.timer += dt;
@@ -109,7 +133,7 @@ export function updateBuilder(t, dt) {
   elbow.rotation.x = ease(elbow.rotation.x, arm.elbow, dt);
   spark.material.emissiveIntensity = welding ? 1.5 + Math.sin(t * 40) * 1.4 : 0;   // flickering welding light
   spark.visible = welding;
-  const moving = crew.state === 'go' || crew.state === 'back';
+  const moving = crew.state === 'go' || crew.state === 'goPack' || crew.state === 'back';
   body.position.y = moving ? Math.abs(Math.sin(t * 17)) * 0.008 : welding ? Math.abs(Math.sin(t * 9)) * 0.012 : Math.sin(t * 2 + 1) * 0.008;
   beacon.material.emissiveIntensity = crew.state === 'idle' ? 1.0 : 1.2 + Math.sin(t * 8) * 0.8;
 }

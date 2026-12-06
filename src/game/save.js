@@ -24,7 +24,7 @@ function snapshot() {
     stock: { ...stock },
     life: { air: life.air, water: life.water, battery: life.battery },
     found: spots.map((s, i) => (s.found ? i : -1)).filter(i => i >= 0),
-    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}), ...(p.rot != null ? { rot: p.rot } : {}) })),
+    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}), ...(p.rot != null ? { rot: p.rot } : {}), ...(p.from && p.state !== 'done' ? { from: p.from } : {}) })),
     fog: fogSnapshot(),
     colonists: roster.map(c => ({ ...c })),
     haulers: haulers.length,
@@ -59,7 +59,11 @@ export async function loadGame() {
   reserveGround(data.buildings || []);
   for (const b of data.buildings || []) {
     const tile = grid.byKey.get(b.i + ',' + b.j);
-    const site = tile && restoreBuilding(b.type, tile, b.done, b.dir, Number.isInteger(b.rot) ? b.rot : null);
+    let site = tile && restoreBuilding(b.type, tile, b.done, b.dir, Number.isInteger(b.rot) ? b.rot : null);
+    // a building that was on the move: if it no longer fits at its new spot, it stays (finished) where it came from
+    const from = b.from && Number.isInteger(b.from.i) && Number.isInteger(b.from.j) ? b.from : null;
+    if (site && !b.done && from) site.from = { i: from.i, j: from.j, rot: from.rot | 0, dir: from.dir || null };
+    if (!site && from && grid.byKey.get(from.i + ',' + from.j)) { site = restoreBuilding(b.type, grid.byKey.get(from.i + ',' + from.j), true, from.dir, from.rot | 0); if (site) continue; }
     // if a building no longer fits where it stood (a newer, bigger version), give back what it cost
     if (!site && BUILDINGS[b.type] && !TEST_MODE) for (const [good, n] of Object.entries(BUILDINGS[b.type].cost)) stock[good] = (stock[good] || 0) + n;
     if (site && !b.done) unfinished.push(site);

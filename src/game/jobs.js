@@ -28,9 +28,19 @@ export function assign(colonist, site) {
 // After loading: put every worker back at their building (or clear jobs whose building is gone).
 export function relinkJobs() {
   for (const c of roster) {
+    if (c.job && placed.some(p => siteKey(p) === c.job && p.state !== 'done')) continue; // their building is being moved: they wait in the dome
     const site = jobSite(c);
     if (!site || !standAtWork(c, site)) c.job = null;
   }
+}
+// A building is being moved: whoever works there walks back to the dome, and keeps the job at the new spot.
+export function moveJob(oldKey, site) {
+  for (const c of roster) if (c.job === oldKey) { c.job = siteKey(site); sendHome(c); }
+}
+// It is finished (or back where it was): whoever has the job there walks over to it again.
+export function returnToWork(site) {
+  const c = assignedTo(site);
+  if (c && site.worker !== c && !sendToWork(c, site)) c.job = null;
 }
 
 // Words for the job card.
