@@ -163,7 +163,8 @@ for (const good of Object.keys(GOODS)) showCount(good);
 const buildBtn = document.getElementById('build'), buildMenu = document.getElementById('buildMenu');
 let placing = null;        // the building type being placed, or null
 let picked = null;         // the spot chosen for the building (its corner tile), where the build bar pops up
-let turn = 0;              // how many quarter turns the player has given it
+let turn = null;           // the quarter turns the player has given it (null until they tap Rotate: the game picks the best way)
+let shownTurn = 0;         // the way the ghost faces right now
 let lastPointer = 'mouse';
 canvas.addEventListener('pointerdown', e => { lastPointer = e.pointerType; });
 // a see-through outline of the building that follows the pointer: blue where it can go, orange where it can't
@@ -179,12 +180,13 @@ function anchorFor(type, t) { if (!t) return null; const off = Math.floor((BUILD
 function showGhost(tile) {
   arrow.visible = false;
   if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); return null; }
-  const check = checkPlace(placing, tile), c = footprintCentre(placing, tile);
+  const check = checkPlace(placing, tile, { rot: turn }), c = footprintCentre(placing, tile);
   const n = BUILDINGS[placing].size / 2;
   ghost.position.set(c.x, 0.76, c.z); ghost.scale.set(n, 1, n); ghost.visible = true;
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
   if (canTurn(placing)) { // its front (where the door is) turns with it
-    const yaw = turn * Math.PI / 2;
+    shownTurn = turn ?? check.turn ?? 0;
+    const yaw = shownTurn * Math.PI / 2;
     arrow.position.set(c.x + Math.cos(yaw) * (n + 0.5), 0.13, c.z - Math.sin(yaw) * (n + 0.5)); arrow.rotation.y = yaw; arrow.visible = true;
   }
   showCorridorPreview(corridorFor(check)); // a home shows the corridor it would get
@@ -331,7 +333,7 @@ function showCancelCard(site) {
   };
   jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
 }
-function stopPlacing() { placing = null; picked = null; turn = 0; siteBar.hidden = true; arrow.visible = false; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
+function stopPlacing() { placing = null; picked = null; turn = null; siteBar.hidden = true; arrow.visible = false; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
   if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); return; }
   if (choosing) setChoosing(false);
@@ -362,7 +364,7 @@ function placeAt(t) { // a tap or click on the snow while placing picks the spot
   siteCheck = showGhost(picked);
   syncSiteBar(); siteBar.hidden = false; placeSiteBar();
   if (siteCheck && !siteCheck.ok) say(siteCheck.why, 6);
-  else say(canTurn(placing) ? 'Tap ⟳ Rotate to turn it (the arrow shows its front), then ✓ Build here.' : 'Tap ✓ Build here to build it, or tap another spot.', 6);
+  else say(BUILDINGS[placing].refinery ? 'Tap ⟳ Rotate to choose which way the Fuel Refinery row runs (the arrow), then ✓ Build here.' : 'Tap ⟳ Rotate to turn it (the arrow shows where its door faces), then ✓ Build here.', 6);
 }
 function syncSiteBar() {
   const ok = !!(siteCheck && siteCheck.ok);
@@ -373,7 +375,7 @@ function syncSiteBar() {
 function turnBuilding() {
   if (!placing) return;
   if (!canTurn(placing)) { say(`The ${BUILDINGS[placing].name} cannot be turned yet: the game picks its door for now.`, 5); return; }
-  turn = (turn + 1) % 4;
+  turn = ((turn ?? shownTurn) + 1) % 4;
   if (picked) { siteCheck = showGhost(picked); syncSiteBar(); } else if (grid.hover) showGhost(anchorFor(placing, grid.hover));
 }
 function buildHere() {

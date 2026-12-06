@@ -783,6 +783,7 @@ function routeConduit(footprint, avoid = []) {
 // in front of the airlock, and it may not box in any ground.
 const DOME_R = 6.3, AIR_DIR = { x: 0.571, z: 0.821 }; // (the airlock's direction, as in world/colony.js)
 const nearAirlock = t => { const dx = t.x - BASE.x, dz = t.z - BASE.z, d = Math.hypot(dx, dz); return d < 18 && (dx * AIR_DIR.x + dz * AIR_DIR.z) / d > 0.8; };
+const quarter = a => ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4; // an angle as quarter turns 0..3 (0 = door east, 1 north, 2 west, 3 south)
 const DOORS = [[1, 0, 0], [-1, 0, Math.PI], [0, 1, -Math.PI / 2], [0, -1, Math.PI / 2]]; // door side (di, dj) and the turn of the model that faces its door there
 const SIDES = { E: [1, 0], W: [-1, 0], S: [0, 1], N: [0, -1] };
 const OPP = { E: 'W', W: 'E', S: 'N', N: 'S' };
@@ -812,7 +813,7 @@ function spurPlan(sp) {
 // Work out a home's corridor: from its door (the side that gives the shortest one) to a spur or another corridor.
 // Returns { tiles: the new tiles, links, rot } or null. `links` maps tile key -> [[side, ext], ...] for every tile that
 // gains an opening, new ones and ones already built (a built one opens up when the new corridor is finished).
-function routeCorridor(type, tile, footprint) {
+function routeCorridor(type, tile, footprint, want = null) {
   const n = BUILDINGS[type].size;
   const inFoot = new Set(footprint.map(tkey));
   const targets = new Map(); // tile key -> { spur plan, index } for spur tiles, or { built: true }
@@ -822,6 +823,7 @@ function routeCorridor(type, tile, footprint) {
   let best = null;
   const c = footprintCentre(type, tile), dz = BUILDINGS[type].door || 0; // (a door off the middle moves round with the model's turn)
   for (const [si, sj, rot] of DOORS) {
+    if (want != null && quarter(rot) !== want) continue; // the player chose which way its door faces
     const start = tileAt(c.x + si * (n / 2 + 0.5) + dz * Math.sin(rot), c.z + sj * (n / 2 + 0.5) + dz * Math.cos(rot));
     if (!start || !(corrUsable(start) || targets.has(tkey(start))) || inFoot.has(tkey(start))) continue;
     const dist = new Map([[start, 0]]), came = new Map(), open = [start];
@@ -1208,20 +1210,26 @@ function footprintAt(type, tile) {
   return tiles;
 }
 // The tiles kept clear in front of a building's door (the greenhouse has one), so colonists can walk up to it.
-export function porchAt(type, tile) {
+// It turns with the building: quarter turn 0 puts the door east, 1 north, 2 west, 3 south.
+export function porchAt(type, tile, rot = 0) {
   if (!BUILDINGS[type].porch) return [];
-  const n = BUILDINGS[type].size, mid = Math.floor(n / 2);
-  return [tileIJ(tile.i + n, tile.j + mid - 1), tileIJ(tile.i + n, tile.j + mid)];
+  const n = BUILDINGS[type].size, mid = Math.floor(n / 2), r = (((rot ?? 0) | 0) % 4 + 4) % 4;
+  const at = k => r === 0 ? tileIJ(tile.i + n, tile.j + k) : r === 1 ? tileIJ(tile.i + k, tile.j - 1) : r === 2 ? tileIJ(tile.i - 1, tile.j + k) : tileIJ(tile.i + k, tile.j + n);
+  return [at(mid - 1), at(mid)];
 }
 export function footprintCentre(type, tile) { const n = BUILDINGS[type].size * TILE; return { x: tile.i * TILE + n / 2, z: tile.j * TILE + n / 2 }; }
 
-// Can this building go here? Returns { ok, why, footprint, run }.
-export function checkPlace(type, tile, { dir = null, restoring = false } = {}) {
+// Can this building go here? Returns { ok, why, footprint, run, turn }. `rot` is the player's quarter turns (0..3),
+// or null to let the game choose (the homes and the Canteen then take the door side with the shortest corridor).
+const ROT_DIR = ['E', 'N', 'W', 'S'];
+export function checkPlace(type, tile, { dir = null, restoring = false, rot = null } = {}) {
+  const want = rot == null ? null : ((rot | 0) % 4 + 4) % 4;
+  if (want != null && BUILDINGS[type] && BUILDINGS[type].refinery) dir = ROT_DIR[want];
   if (!tile) return { ok: false, why: 'Point at the snow.' };
   const footprint = footprintAt(type, tile);
   if (footprint.some(t => t && t.refinery)) return { ok: false, why: "That ground is kept for the Fuel Refinery's other parts. Pick open snow somewhere else." };
   if (footprint.some(t => !t || !t.open)) return { ok: false, why: 'That ground is taken. Pick open snow.' };
-  const porch = porchAt(type, tile);
+  const porch = porchAt(type, tile, want ?? 0);
   if (porch.some(t => !t || !t.open)) return { ok: false, why: 'The greenhouse door needs open snow in front of it. Try a spot nearby.' };
   const c = footprintCentre(type, tile);
   if (!isExplored(c.x, c.z)) return { ok: false, why: 'Scout that ground first. You can only build where the fog has cleared.' };
@@ -1232,28 +1240,29 @@ export function checkPlace(type, tile, { dir = null, restoring = false } = {}) {
     return { ok: false, why: any ? `The ${b.name} has to be close to a ${kind}. Look for the glowing rings.` : `The ${b.name} needs a ${kind}, and you have not found a free one yet. Keep scouting!` };
   }
   if (b.corridor) {
-    const corridor = routeCorridor(type, tile, footprint);
-    if (!corridor) return { ok: false, why: `The ${b.name} needs a covered corridor to one of the dome's two corridor spurs (north and west), or to another building's corridor. None can reach from here: try closer to them, away from the airlock.` };
+    const corridor = routeCorridor(type, tile, footprint, want);
+    if (!corridor && want != null && routeCorridor(type, tile, footprint)) return { ok: false, turn: want, why: `No corridor can reach the ${b.name}'s door on that side. Tap ⟳ Rotate to turn its door another way.` };
+    if (!corridor) return { ok: false, turn: want, why: `The ${b.name} needs a covered corridor to one of the dome's two corridor spurs (north and west), or to another building's corridor. None can reach from here: try closer to them, away from the airlock.` };
     if (boxesIn([...footprint, ...corridor.tiles])) return { ok: false, why: 'Its corridor would wall in some ground, so the bots could not get there. Try a spot nearby.' };
-    return { ok: true, footprint, porch, run: [], corridor, source };
+    return { ok: true, footprint, porch, run: [], corridor, source, turn: quarter(corridor.rot) };
   }
   let refinery = null;
   if (b.refinery && !refinerySite()) { // the first refinery part picks the site for all of them
     const r = refineryAt(tile, dir, restoring);
-    if (!r.ok) return { ok: false, why: r.why, refineryPreview: r.layout };
+    if (!r.ok) return { ok: false, why: r.why, refineryPreview: r.layout, turn: ROT_DIR.indexOf(r.layout.dir) };
     refinery = r.layout;
   }
   const run = routeConduit(footprint, refinery ? refinery.tiles : []);
-  if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.', refineryPreview: refinery };
-  return { ok: true, footprint, porch, run, source, refinery, refineryPreview: refinery };
+  const turn = refinery ? ROT_DIR.indexOf(refinery.dir) : want ?? 0;
+  if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.', refineryPreview: refinery, turn };
+  return { ok: true, footprint, porch, run, source, refinery, refineryPreview: refinery, turn };
 }
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
-// Can the player turn this building? Not yet the ones whose door the game itself works out: the Greenhouse (its porch),
-// the homes and the Canteen (their corridor) and the Fuel Refinery (its row). Turning those comes next.
-export const canTurn = type => { const b = BUILDINGS[type]; return !!b && !b.corridor && !b.porch && !b.refinery; };
-export function place(type, tile, { restoring = false, dir = null, rot = 0 } = {}) {
-  const check = checkPlace(type, tile, { dir, restoring });
+// Every building can be turned: its door (or, for the Fuel Refinery, the way its row runs) faces the player's way.
+export const canTurn = type => !!BUILDINGS[type];
+export function place(type, tile, { restoring = false, dir = null, rot = null } = {}) {
+  const check = checkPlace(type, tile, { dir, restoring, rot });
   if (!check.ok || (!restoring && !canAfford(type))) return null;
   if (!restoring) for (const [good, n] of Object.entries(BUILDINGS[type].cost)) addStock(good, -n);
   const c = footprintCentre(type, tile);
@@ -1269,8 +1278,8 @@ export function place(type, tile, { restoring = false, dir = null, rot = 0 } = {
   const plan = planModel(type, c);
   if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.refinery) { group.rotation.y = ROW_YAW[check.refinery.dir]; plan.rotation.y = ROW_YAW[check.refinery.dir]; }
-  const turn = canTurn(type) ? ((rot | 0) % 4 + 4) % 4 : 0; // quarter turns, chosen by the player (its front, local +x, turns with it)
-  if (turn) { group.rotation.y = turn * Math.PI / 2; plan.rotation.y = turn * Math.PI / 2; }
+  const turn = check.turn ?? 0; // quarter turns (its front, local +x, turns with it)
+  if (turn && !check.corridor && !check.refinery) { group.rotation.y = turn * Math.PI / 2; plan.rotation.y = turn * Math.PI / 2; }
   if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
   site.joinKeys = site.corrJoins ? site.corrJoins.map(([k]) => k) : []; // other corridor tiles this one opens into
@@ -1305,7 +1314,7 @@ export function removeSite(site) {
   for (const k of site.corridorKeys || []) corridorTiles.delete(k);
   const tile = tileIJ(site.tile.i, site.tile.j);
   const free = t => { if (!t) return; t.open = !t.conduit; t.walk = true; t.porch = false; t.corridor = false; refreshTile(t); };
-  if (tile) { footprintAt(site.type, tile).forEach(free); porchAt(site.type, tile).forEach(free); }
+  if (tile) { footprintAt(site.type, tile).forEach(free); porchAt(site.type, tile, site.rot).forEach(free); }
   for (const k of site.corridorKeys || []) { const [ci, cj] = k.split(',').map(Number); free(tileIJ(ci, cj)); }
   // a conduit tile goes back to plain snow unless another building's conduit shares it
   for (const t of site.run || []) if (!placed.some(o => (o.run || []).includes(t))) { t.conduit = false; t.open = true; refreshTile(t); }
@@ -1326,13 +1335,13 @@ export function reserveGround(list) {
     const tile = tileIJ(b.i, b.j);
     if (!tile) continue;
     const site = BUILDINGS[b.type].refinery && ROW[b.dir] ? refineryLayout(tile, b.dir).tiles : []; // a refinery keeps its whole row
-    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile), ...site]) if (t) { t.reserved = true; reservedTiles.push(t); }
+    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile, b.rot), ...site]) if (t) { t.reserved = true; reservedTiles.push(t); }
   }
 }
 export function releaseGround() { while (reservedTiles.length) reservedTiles.pop().reserved = false; }
 
 // Put a saved building back (already paid for). If it was finished, it appears finished, conduit and all.
-export function restoreBuilding(type, tile, done, dir = null, rot = 0) {
+export function restoreBuilding(type, tile, done, dir = null, rot = null) {
   if (type === 'radioTower') type = 'radioDish';
   let site = place(type, tile, { restoring: true, dir: ROW[dir] ? dir : null, rot });
   // older saves had a smaller greenhouse: if the new, bigger one does not fit where it stood, try a step to each side
