@@ -8,6 +8,7 @@ import { roster } from './colonists.js';
 import { haulers } from '../world/hauler.js';
 import { jobCount, bestFitCount } from './jobs.js';
 import { sampleCount, mineralsFound } from './journal.js';
+import { healthReady } from './health.js';
 
 const found = kind => spots.filter(s => s.found && (!kind || s.kind === kind)).length;
 const built = type => placed.filter(p => p.state === 'done' && p.type === type).length;
@@ -88,8 +89,12 @@ export const current = () => missionsFor(progress.level).filter(m => !progress.d
 const listeners = { complete: [], level: [] };
 export const onComplete = fn => listeners.complete.push(fn);
 export const onLevelUp = fn => listeners.level.push(fn);
+// All of this level's missions are done and a next level exists: only colony health stands in the way.
+export const awaitingHealth = () => progress.level < LEVELS.length - 1 && missionsFor(progress.level).length > 0
+  && missionsFor(progress.level).every(m => progress.done.includes(m.id));
 
-// Check the shown missions; finish any that are done, and level up when a level's list is empty.
+// Check the shown missions; finish any that are done. When a level's list is empty the colony levels up,
+// but only once it has stayed healthy long enough (see health.js); until then it is 'waiting for health'.
 export function checkMissions() {
   for (const m of current()) {
     if (Math.min(m.goal, m.count()) >= m.goal) {
@@ -99,6 +104,7 @@ export function checkMissions() {
   }
   const left = missionsFor(progress.level).filter(m => !progress.done.includes(m.id));
   if (!left.length && progress.level < LEVELS.length - 1 && missionsFor(progress.level).length) {
+    if (!healthReady()) return;
     progress.level++;
     listeners.level.forEach(fn => fn(LEVELS[progress.level]));
   }

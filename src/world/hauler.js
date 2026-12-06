@@ -24,7 +24,7 @@ const SLOTS = [slot(13.4, 3.1, 0.45), slot(16.4, 3.1, 0.45), slot(16.4, 5.6, 0.6
 SLOTS.forEach(s => block(s.x, s.z, 0.6, 'parking'));
 
 // Shared events for the game screen. Each callback gets the hauler too, as the last argument.
-export const work = { onChange: null, onDeliver: null, onTripDone: null, onSample: null };
+export const work = { onChange: null, onDeliver: null, onTripDone: null, onSample: null, onRecall: null };
 export const haulers = [];
 
 function makeHauler(home) {
@@ -106,6 +106,22 @@ function nextStop(h) {
   if (!h.cargo.length) { setState(h, 'idle'); return false; }
   goHome(h); setState(h, 'carry');
   return true;
+}
+// Haulers out on a trip that can still be called back (one already driving home just carries on).
+export const outHaulers = () => haulers.filter(h => h.state === 'fetch' || h.state === 'load');
+// Call every hauler that is out straight home. Whatever is already in its basket is still delivered;
+// the stops it had not reached yet are dropped (work.onRecall gets them, so a sample trip can be tapped again).
+export function recallHaulers() {
+  const out = outHaulers();
+  for (const h of out) {
+    const dropped = h.route.slice(h.stop);
+    if (h.state === 'load' && h.job && !h.job.spot.sample) h.job.spot.group.scale.setScalar(1);
+    h.job = null; h.route = h.route.slice(0, h.stop);
+    showLoad(h, h.cargo.length ? basket(h, 0) : 0);
+    goHome(h); setState(h, h.cargo.length ? 'carry' : 'arrive'); // 'arrive' parks without unloading
+    work.onRecall && work.onRecall(dropped, h);
+  }
+  return out.length;
 }
 function goHome(h) {
   const path = findPath(h.group.position.x, h.group.position.z, h.home.x, h.home.z) || [];

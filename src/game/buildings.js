@@ -1043,8 +1043,42 @@ export function place(type, tile, { restoring = false } = {}) {
   if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
+  site.joinKeys = site.corrJoins ? site.corrJoins.map(([k]) => k) : []; // other corridor tiles this one opens into
+  site.corridorKeys = check.corridor ? check.corridor.tiles.map(tkey) : [];
   placed.push(site);
   return site;
+}
+
+// What cancelling an unfinished building gives back: everything if work has not started, otherwise the part of the
+// cost not yet used. A building whose conduit or corridor is already being laid is finished, so it cannot be cancelled.
+export function cancelInfo(site) {
+  if (!site || site.state === 'done' || site.state === 'laying') return { ok: false, why: 'It is nearly finished: the conduit is being laid.' };
+  const mine = new Set(site.corridorKeys || []);
+  if (mine.size && placed.some(o => o !== site && (o.joinKeys || []).some(k => mine.has(k))))
+    return { ok: false, why: "Another home's corridor runs into this one. Cancel that home first." };
+  const left = site.state === 'building' ? 1 - (site.progress || 0) : 1;
+  const refund = {};
+  for (const [good, n] of Object.entries(BUILDINGS[site.type].cost)) { const r = Math.round(n * left); if (r > 0) refund[good] = r; }
+  return { ok: true, refund, started: site.state === 'building' };
+}
+// Take an unfinished building away: its model, plan, conduit or corridor pieces go, and its ground is open again.
+// (The caller stops the builder bot and pays back cancelInfo(site).refund.)
+export function removeSite(site) {
+  const i = placed.indexOf(site);
+  if (i < 0) return false;
+  placed.splice(i, 1);
+  island.remove(site.group); island.remove(site.plan);
+  if (site.conduit.group) island.remove(site.conduit.group);
+  else for (const h of site.conduit.segs) island.remove(h);
+  for (const k of site.corridorKeys || []) corridorTiles.delete(k);
+  const tile = tileIJ(site.tile.i, site.tile.j);
+  const free = t => { if (!t) return; t.open = !t.conduit; t.walk = true; t.porch = false; t.corridor = false; refreshTile(t); };
+  if (tile) { footprintAt(site.type, tile).forEach(free); porchAt(site.type, tile).forEach(free); }
+  for (const k of site.corridorKeys || []) { const [ci, cj] = k.split(',').map(Number); free(tileIJ(ci, cj)); }
+  // a conduit tile goes back to plain snow unless another building's conduit shares it
+  for (const t of site.run || []) if (!placed.some(o => (o.run || []).includes(t))) { t.conduit = false; t.open = true; refreshTile(t); }
+  if (site.source && site.source.usedBy === site.type) site.source.usedBy = null;
+  return true;
 }
 
 // While a saved colony loads, every saved building's ground is reserved first, so an earlier building's conduit

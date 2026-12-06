@@ -51,6 +51,14 @@ export function sendBuilder(site) {
   if (crew.state === 'idle' || crew.state === 'back') next();
   else crew.onChange && crew.onChange(crew.state);
 }
+// Stop working on a site (it is being cancelled): take it off the list, and if the builder was on its way there or
+// building it, move on to the next site or go home.
+export function dropSite(site) {
+  const i = crew.queue.indexOf(site);
+  if (i >= 0) crew.queue.splice(i, 1);
+  if (crew.site === site) { crew.site = null; next(); }
+  else crew.onChange && crew.onChange(crew.state);
+}
 function next() {
   const site = crew.queue.shift();
   if (!site) { // nothing left: go home
