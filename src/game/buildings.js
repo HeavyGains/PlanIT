@@ -62,6 +62,14 @@ export const BUILDINGS = {
     blurb: 'A kitchen and dining hall, joined to the dome by a covered corridor. A colonist cooks hot meals of Greenhouse vegetables that make every worker 20% faster.',
     fact: 'Astronauts on the International Space Station float round a table to share their meals, because eating together keeps a crew happy and working as a team. Their salt and pepper are liquids: sprinkled grains would float away and get into eyes and machines!',
   },
+  // ---- the Fuel Refinery: five parts on one long site, each unlocking at a colony level (see REFINERY below) ----
+  iceMelter: {
+    name: 'Ice Melter', icon: '🧊', cost: { ice: 14, algae: 2 }, size: 2, pipe: 0x8fd8ff, source: null,
+    refinery: true, level: 1, limit: 1, buildTime: 14,
+    stages: ['pouring the pad and setting up the ice hopper', 'raising the insulated melting tank', 'fitting the heater, the pipes and the steam vent'],
+    blurb: 'Fuel Refinery part 1. It warms ice from storage into meltwater for the refinery. Placing it picks the site for all 5 refinery parts.',
+    fact: 'Melting ice takes a lot of energy: 334 joules per gram, just to change ice at 0 C into water at 0 C.',
+  },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
     name: 'Radio Dish', icon: '📡', cost: { ice: 16, crystal: 1 }, size: 3, pipe: 0xff7fb0, source: null,
@@ -78,7 +86,7 @@ export const GH = { floor: 0.22, doorW: 0.95, doorH: 1.8, ramp: 0.6, slide: 0.92
 export const JOBS = {
   greenhouse:   { best: ['botanist'],              does: 'tends the plants',      to: 'tend the plants' },
   airMaker:     { best: ['botanist'],              does: 'looks after the algae', to: 'look after the algae' },
-  waterStation: { best: ['geologist', 'engineer'], does: 'runs the ice melter',  to: 'run the ice melter' },
+  waterStation: { best: ['geologist', 'engineer'], does: 'minds the filters',    to: 'mind the filters' },
   geothermal:   { best: ['engineer', 'geologist'], does: 'runs the turbine',     to: 'run the turbine' },
   canteen:      { best: ['medic', 'botanist'],     does: 'cooks the meals',      to: 'cook the meals' },
 };
@@ -187,6 +195,24 @@ function strut(a, b, r, mat) {
   m.castShadow = true; return m;
 }
 const glowMat = hex => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 1.2, roughness: 0.3 });
+// the Ice Melter: an insulated tank in a riveted aluminium jacket (panel seams, a little grime low down), clear ice chunks,
+// copper heater coils and red-orange blanking caps on the pipe stubs
+const jacketMat = new THREE.MeshStandardMaterial({ color: 0xb4bfcc, roughness: 0.55, metalness: 0.35, map: canvasTexture(256, 256, (c, w, h, rnd) => {
+  c.fillStyle = '#d9dfe7'; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { const v = 150 + rnd() * 105; c.fillStyle = `rgba(${v},${v + 4},${v + 12},${0.05 + rnd() * 0.08})`; c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 4, 1 + rnd() * 2); }
+  const grime = c.createLinearGradient(0, h * 0.55, 0, h); grime.addColorStop(0, 'rgba(70,64,60,0)'); grime.addColorStop(1, 'rgba(70,64,60,0.32)');
+  c.fillStyle = grime; c.fillRect(0, 0, w, h);
+  for (let k = 0; k < 4; k++) { // vertical seams between the jacket sheets, with a row of rivets each
+    const x = k * 64 + 2;
+    c.fillStyle = 'rgba(45,52,70,0.55)'; c.fillRect(x, 0, 2, h); c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(x + 2, 0, 1, h);
+    for (let y = 8; y < h; y += 18) { c.fillStyle = 'rgba(60,66,84,0.6)'; c.beginPath(); c.arc(x + 7, y, 1.6, 0, 7); c.fill(); }
+  }
+  c.fillStyle = 'rgba(45,52,70,0.45)'; c.fillRect(0, h / 2, w, 2); c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(0, h / 2 + 2, w, 1);
+}, 2, 1) });
+const iceChunkMat = new THREE.MeshStandardMaterial({ color: 0xd4efff, roughness: 0.15, metalness: 0.05, flatShading: true, emissive: 0x1c3a52, emissiveIntensity: 0.5 });
+const copperMat = new THREE.MeshStandardMaterial({ color: 0xb8734a, roughness: 0.35, metalness: 0.8 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0xc4583a, roughness: 0.5, metalness: 0.3 });
+const hopperMat = paintedMetal.clone(); hopperMat.color = new THREE.Color(0x7d8aa6); hopperMat.side = THREE.DoubleSide;
 const spinners = []; // parts that turn once a building is running: { mesh, speed, owner }
 function buildModel(type) {
   const g = new THREE.Group();
@@ -584,6 +610,87 @@ function buildModel(type) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
     const puff = new THREE.Points(geo, animated.steam); puff.frustumCulled = false; puff.visible = false; g.add(puff);
     g.userData.steam = puff;
+  } else if (type === 'iceMelter') {
+    // Fuel Refinery part 1. An insulated melting tank on a plinth; an ice hopper with an auger that feeds the tank;
+    // an electric heater with its coil behind a guard; a sight glass showing the meltwater; pipe stubs with blanking caps
+    // on the +x side, where the Electrolyzer will connect; and a steam vent on top. (The model's +x points along the
+    // refinery row, toward the next part.) Built in three stages.
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const bar = (sg, y0, a, b, r, mat) => { const m = strut(new THREE.Vector3(a[0], a[1] - y0, a[2]), new THREE.Vector3(b[0], b[1] - y0, b[2]), r, mat); sg.add(m); return m; };
+    // something fixed to the tank's side: `a` is the angle round the tank (0 faces +z, PI/2 faces +x), `r` how far out
+    const onTank = (sg, y0, geo, mat, a, r, y) => {
+      const pivot = new THREE.Group(); pivot.position.set(TX, 0, TZ); pivot.rotation.y = a; sg.add(pivot);
+      const m = new THREE.Mesh(geo, mat); m.position.set(0, y - y0, r); m.castShadow = true; m.receiveShadow = true; pivot.add(m); return m;
+    };
+    const TX = -0.05, TZ = 0.1, TR = 0.55, TB = 0.24, TT = 1.44, DOME = 0.38; // the tank: centre, radius, bottom, top, dome squash
+    const HX = -0.6, HZ = -0.58;                                                 // the ice hopper
+    // ---- stage 1: the plinth, and the ice hopper on its legs, already holding some ice ----
+    const s0 = stage(0.14);
+    put(s0, 0.14, new THREE.CylinderGeometry(0.64, 0.67, 0.1, 32), darkMetal, TX, 0.19, TZ);
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bar(s0, 0.14, [HX + dx * 0.18, 0.14, HZ + dz * 0.18], [HX + dx * 0.18, 0.79, HZ + dz * 0.18], 0.025, metal);
+    put(s0, 0.14, new THREE.CylinderGeometry(0.33, 0.12, 0.42, 16, 1, true), hopperMat, HX, 0.71, HZ);
+    put(s0, 0.14, new THREE.TorusGeometry(0.335, 0.025, 6, 24), darkMetal, HX, 0.92, HZ).rotation.x = Math.PI / 2;
+    put(s0, 0.14, new THREE.CylinderGeometry(0.13, 0.13, 0.06, 14), darkMetal, HX, 0.49, HZ);
+    put(s0, 0.14, new RoundedBoxGeometry(0.2, 0.18, 0.2, 2, 0.03), darkMetal, HX, 0.33, HZ);           // auger motor
+    for (const [x, y, z, s] of [[0, 0.88, 0, 0.1], [0.12, 0.86, 0.06, 0.08], [-0.1, 0.87, 0.09, 0.085], [0.05, 0.85, -0.13, 0.09], [-0.12, 0.84, -0.08, 0.075], [0.02, 0.95, 0.03, 0.07]]) {
+      const chunk = put(s0, 0.14, new THREE.IcosahedronGeometry(s, 0), iceChunkMat, HX + x, y, HZ + z); chunk.rotation.set(x * 9, z * 7, y * 3);
+    }
+    // ---- stage 2: the insulated melting tank, its bands, its manway and its sight glass ----
+    const s1 = stage(TB);
+    put(s1, TB, new THREE.CylinderGeometry(TR, TR, TT - TB, 36), jacketMat, TX, (TB + TT) / 2, TZ);
+    put(s1, TB, new THREE.SphereGeometry(TR, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2), jacketMat, TX, TT, TZ).scale.y = DOME;
+    for (const y of [TB + 0.07, (TB + TT) / 2, TT - 0.04]) put(s1, TB, new THREE.TorusGeometry(TR + 0.012, 0.022, 6, 44), darkMetal, TX, y, TZ).rotation.x = Math.PI / 2;
+    const manway = onTank(s1, TB, new THREE.CylinderGeometry(0.17, 0.17, 0.08, 20), darkMetal, Math.PI - 0.6, TR + 0.02, 0.62); manway.rotation.x = Math.PI / 2;
+    onTank(s1, TB, new THREE.CylinderGeometry(0.13, 0.13, 0.05, 18), metal, Math.PI - 0.6, TR + 0.07, 0.62).rotation.x = Math.PI / 2;
+    const GA = 0.5, GR = TR + 0.09;                                               // the sight glass, on the front
+    const glass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
+    onTank(s1, TB, new THREE.CylinderGeometry(0.035, 0.035, 0.86, 12), glass, GA, GR, 0.85).castShadow = false;
+    for (const y of [0.4, 1.3]) { onTank(s1, TB, new THREE.CylinderGeometry(0.046, 0.046, 0.04, 12), metal, GA, GR, y); onTank(s1, TB, new THREE.BoxGeometry(0.035, 0.035, 0.1), darkMetal, GA, TR + 0.04, y); }
+    const meltGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.84, 10); meltGeo.translate(0, 0.42, 0); // grows up from its foot
+    const melt = onTank(s1, TB, meltGeo, new THREE.MeshStandardMaterial({ color: 0x3f9be0, emissive: 0x1a5a9a, emissiveIntensity: 0.45, roughness: 0.2 }), GA, GR, 0.43);
+    melt.scale.y = 0.03;
+    // ---- stage 3: the heater, the pipe stubs, the auger feed, the steam vent and the control box ----
+    const s2 = stage(0.14);
+    const heaterMat = new THREE.MeshStandardMaterial({ color: 0xa8643c, emissive: 0xff6a2a, emissiveIntensity: 0, roughness: 0.4, metalness: 0.6 });
+    onTank(s2, 0.14, new RoundedBoxGeometry(0.4, 0.44, 0.2, 2, 0.03), paintedMetal, -Math.PI / 2, TR + 0.08, 0.56);
+    const coil = new THREE.CatmullRomCurve3([0, 1, 2, 3, 4, 5, 6, 7].map(k => new THREE.Vector3((k % 4 < 2 ? -1 : 1) * 0.12, k * 0.035 - 0.1225, 0)));
+    onTank(s2, 0.14, new THREE.TubeGeometry(coil, 48, 0.014, 6), heaterMat, -Math.PI / 2, TR + 0.2, 0.56).castShadow = false; // its coil (behind the guard)
+    onTank(s2, 0.14, new THREE.BoxGeometry(0.34, 0.34, 0.012), darkMetal, -Math.PI / 2, TR + 0.185, 0.56);  // dark back plate
+    for (const [x, y, w, h] of [[0, 0.73, 0.36, 0.03], [0, 0.39, 0.36, 0.03], [-0.17, 0.56, 0.03, 0.34], [0.17, 0.56, 0.03, 0.34], [0, 0.56, 0.36, 0.018]])
+      onTank(s2, 0.14, new THREE.BoxGeometry(w, h, 0.03), darkMetal, -Math.PI / 2, TR + 0.235, y).position.x = x;           // the guard
+    bar(s2, 0.14, [TX - TR - 0.1, 0.36, TZ + 0.12], [TX - TR - 0.1, 0.15, TZ + 0.12], 0.018, darkMetal);                    // its power cable
+    // the outlet pipe low down, with a hand valve, and a vapour pipe higher up: both end in a flange and a red blanking cap
+    for (const [y, z, r, x0] of [[0.5, TZ, 0.06, TX + TR - 0.02], [1.16, TZ - 0.26, 0.045, TX + Math.sqrt(TR * TR - 0.26 * 0.26) - 0.02]]) {
+      put(s2, 0.14, new THREE.CylinderGeometry(r, r, 0.93 - x0, 14), metal, (x0 + 0.93) / 2, y, z).rotation.z = Math.PI / 2;
+      put(s2, 0.14, new THREE.CylinderGeometry(r + 0.05, r + 0.05, 0.035, 18), darkMetal, 0.885, y, z).rotation.z = Math.PI / 2;
+      put(s2, 0.14, new THREE.CylinderGeometry(r + 0.045, r + 0.045, 0.03, 18), capMat, 0.918, y, z).rotation.z = Math.PI / 2;
+    }
+    put(s2, 0.14, new THREE.SphereGeometry(0.085, 14, 10), darkMetal, 0.7, 0.5, TZ);                                // the valve
+    put(s2, 0.14, new THREE.CylinderGeometry(0.018, 0.018, 0.16, 8), metal, 0.7, 0.62, TZ);
+    put(s2, 0.14, new THREE.TorusGeometry(0.08, 0.014, 6, 18), capMat, 0.7, 0.7, TZ).rotation.x = Math.PI / 2;
+    // the feed screw from under the hopper into the foot of the tank, with a welded boss where it goes in
+    const ux = TX - HX, uz = TZ - HZ, ul = Math.hypot(ux, uz);
+    bar(s2, 0.14, [HX, 0.4, HZ], [TX - ux / ul * (TR - 0.04), 0.4, TZ - uz / ul * (TR - 0.04)], 0.055, metal);
+    put(s2, 0.14, new THREE.SphereGeometry(0.095, 14, 10), darkMetal, TX - ux / ul * (TR + 0.01), 0.4, TZ - uz / ul * (TR + 0.01));
+    // the steam vent on the dome, with a rain cap
+    const VX = TX + 0.12, VZ = TZ + 0.1, vy = TT + TR * DOME * Math.sqrt(1 - (Math.hypot(0.12, 0.1) / TR) ** 2);
+    put(s2, 0.14, new THREE.CylinderGeometry(0.045, 0.05, 2.0 - vy + 0.04, 12), metal, VX, (2.0 + vy - 0.04) / 2, VZ);
+    put(s2, 0.14, new THREE.CylinderGeometry(0.08, 0.06, 0.04, 14), darkMetal, VX, 2.06, VZ);
+    for (const [dx, dz] of [[-0.05, 0], [0.05, 0], [0, 0.05], [0, -0.05]]) put(s2, 0.14, new THREE.BoxGeometry(0.012, 0.05, 0.012), metal, VX + dx, 2.02, VZ + dz);
+    // the control box on a post, with a small status light
+    bar(s2, 0.14, [-0.62, 0.14, 0.74], [-0.62, 0.6, 0.74], 0.03, darkMetal);
+    put(s2, 0.14, new RoundedBoxGeometry(0.3, 0.34, 0.12, 2, 0.03), paintedMetal, -0.62, 0.76, 0.74);
+    put(s2, 0.14, new THREE.BoxGeometry(0.2, 0.1, 0.012), darkMetal, -0.62, 0.82, 0.806);
+    const lamp = put(s2, 0.14, new THREE.SphereGeometry(0.025, 10, 8), new THREE.MeshStandardMaterial({ color: 0x5a6a5a, emissive: 0x7dffb0, emissiveIntensity: 0 }), -0.62, 0.68, 0.81);
+    // a faint plume from the vent while it melts
+    const n = 16, pos = new Float32Array(n * 3), seed = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos.set([VX + (Math.random() - 0.5) * 0.08, 2.1, VZ + (Math.random() - 0.5) * 0.08], i * 3); seed.set([Math.random(), Math.random(), Math.random()], i * 3); }
+    const sgeo = new THREE.BufferGeometry();
+    sgeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sgeo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
+    const puff = new THREE.Points(sgeo, animated.steam); puff.frustumCulled = false; puff.visible = false; g.add(puff);
+    g.userData.stages = stages; g.userData.steam = puff; g.userData.heater = heaterMat; g.userData.melt = melt; g.userData.status = lamp.material;
   } else {
     add(new THREE.CylinderGeometry(0.2, 0.62, 0.7, 16, 1, true), paintedMetal, -0.35, 1.3, -0.3).material.side = THREE.DoubleSide; // ice hopper
     add(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 16), metal, -0.35, 0.58, -0.3);                                   // melter
@@ -624,9 +731,9 @@ const tileIJ = (i, j) => grid.byKey.get(i + ',' + j) || null;
 const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Find a run of tiles for a conduit, from beside the building's footprint to beside the hub.
 // Conduits may share tiles, and prefer to (so pipes join into trunks instead of criss-crossing).
-function routeConduit(footprint) {
-  const inFoot = new Set(footprint.map(t => t.i + ',' + t.j));
-  const usable = t => !!t && (t.walk || t.conduit || t.corridor) && !t.reserved && !inFoot.has(t.i + ',' + t.j);
+function routeConduit(footprint, avoid = []) {
+  const inFoot = new Set([...footprint, ...avoid].map(t => t.i + ',' + t.j)); // (avoid: a new refinery site, kept clear too)
+  const usable = t => !!t && (t.walk || t.conduit || t.corridor) && !t.reserved && !t.refinery && !inFoot.has(t.i + ',' + t.j);
   const goals = new Map(); // tile beside a hub -> that hub
   for (const hub of HUBS) {
     // any free tile right up against the hub (the hub itself covers a couple of tiles, so look in a small square round it)
@@ -982,6 +1089,108 @@ function conduitMesh(run, footprintCentre, color) {
   return { group: g, segs, glow };
 }
 
+// ---------- the Fuel Refinery's site ----------
+// The refinery is one long row: five 2×2 parts with a 1-tile pipe gap between each, 14 tiles long and 2 deep.
+// Placing the Ice Melter picks the site: it stands at one end, and the row runs away from the dome (or whichever way
+// fits). The rest of the row is kept for the later parts: nothing else can be built there, but bots may drive across it.
+// It shows as a faint dashed outline with each future part's number and name.
+export const REFINERY = [
+  { type: 'iceMelter', name: 'Ice Melter' }, { type: 'electrolyzer', name: 'Electrolyzer' }, { type: 'gasChiller', name: 'Gas Chiller' },
+  { type: 'fuelTanks', name: 'Fuel Tanks' }, { type: 'fuelLine', name: 'Fuel Line' },
+];
+const ROW = { E: [1, 0], S: [0, 1], W: [-1, 0], N: [0, -1] };
+const ROW_YAW = { E: 0, S: -Math.PI / 2, W: Math.PI, N: Math.PI / 2 }; // turns the model's +x to point along the row
+const SLOT_STEP = 3;
+function refineryLayout(tile, dir) {
+  const [ai, aj] = ROW[dir];
+  const slots = REFINERY.map((p, k) => ({ ...p, k, i: tile.i + ai * SLOT_STEP * k, j: tile.j + aj * SLOT_STEP * k }));
+  const i0 = Math.min(...slots.map(s => s.i)), j0 = Math.min(...slots.map(s => s.j));
+  const i1 = Math.max(...slots.map(s => s.i)) + 1, j1 = Math.max(...slots.map(s => s.j)) + 1;
+  const tiles = [];
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) tiles.push(tileIJ(i, j));
+  return { dir, slots, tiles, box: { x0: i0 * TILE, z0: j0 * TILE, x1: (i1 + 1) * TILE, z1: (j1 + 1) * TILE } };
+}
+function refineryProblem(L, restoring) {
+  if (L.tiles.some(t => !t || !t.open)) return 'The Fuel Refinery needs a long strip of open snow for all 5 of its parts: 14 squares long and 2 wide. Try a bigger open space, away from other buildings.';
+  if (!restoring && L.tiles.some(t => !isExplored(t.x, t.z))) return "Part of the Fuel Refinery's site is still in the fog. Scout all around it first.";
+  return null;
+}
+// The site for an Ice Melter on this tile: the saved direction when loading, otherwise the first one that fits,
+// trying the way that points away from the dome first.
+function refineryAt(tile, dir, restoring) {
+  const ox = tile.i * TILE + TILE - BASE.x, oz = tile.j * TILE + TILE - BASE.z;
+  const order = dir ? [dir] : Object.keys(ROW).sort((a, b) => (ROW[b][0] * ox + ROW[b][1] * oz) - (ROW[a][0] * ox + ROW[a][1] * oz));
+  let why = null;
+  for (const d of order) {
+    const L = refineryLayout(tile, d), bad = refineryProblem(L, restoring);
+    if (!bad) return { ok: true, layout: L };
+    why = why || bad;
+  }
+  return { ok: false, why, layout: refineryLayout(tile, order[0]) };
+}
+// The dashed outline of the site, with a numbered label over each part still to come.
+const siteLine = new THREE.MeshBasicMaterial({ color: 0x8ff3ff, transparent: true, opacity: 0.55, depthWrite: false });
+const siteFill = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
+const siteBad = new THREE.MeshBasicMaterial({ color: 0xff8a4a, transparent: true, opacity: 0.6, depthWrite: false });
+const labelCache = {};
+function slotLabel(k, name) {
+  if (!labelCache[k]) {
+    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 80;
+    const c = cv.getContext('2d');
+    c.fillStyle = 'rgba(14,20,38,0.82)'; c.beginPath(); c.roundRect(2, 8, 316, 64, 32); c.fill();
+    c.strokeStyle = 'rgba(143,243,255,0.7)'; c.lineWidth = 3; c.stroke();
+    c.fillStyle = '#8ff3ff'; c.beginPath(); c.arc(40, 40, 24, 0, 7); c.fill();
+    c.fillStyle = '#0e1426'; c.font = 'bold 32px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(k + 1), 40, 42);
+    c.fillStyle = '#d8f4ff'; c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(name, 76, 42);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    labelCache[k] = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  }
+  const s = new THREE.Sprite(labelCache[k]); s.scale.set(2.7, 0.675, 1); s.renderOrder = 7; return s;
+}
+function dashedRect(g, x0, z0, x1, z1, mat, y = 0.11) {
+  const DASH = 0.32, GAP = 0.2, W = 0.06;
+  for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]) {
+    const len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
+    for (let d = 0; d < len - 0.05; d += DASH + GAP) {
+      const l = Math.min(DASH, len - d), m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(ux) * l + Math.abs(uz) * W, 0.02, Math.abs(uz) * l + Math.abs(ux) * W), mat);
+      m.position.set(ax + ux * (d + l / 2), y, az + uz * (d + l / 2)); m.renderOrder = 3; g.add(m);
+    }
+  }
+}
+function siteGhost(L, { bad = false, labels = true } = {}) {
+  const g = new THREE.Group(), line = bad ? siteBad : siteLine, pad = 0.08;
+  g.userData.slots = [];
+  for (const s of L.slots) {
+    if (s.k === 0) { g.userData.slots.push(null); continue; } // the Ice Melter itself has its own outline
+    const sg = new THREE.Group();
+    const x0 = s.i * TILE + pad, z0 = s.j * TILE + pad, x1 = (s.i + 2) * TILE - pad, z1 = (s.j + 2) * TILE - pad;
+    dashedRect(sg, x0, z0, x1, z1, line);
+    if (!bad) { const f = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), siteFill); f.rotation.x = -Math.PI / 2; f.position.set((x0 + x1) / 2, 0.1, (z0 + z1) / 2); f.renderOrder = 2; sg.add(f); }
+    if (labels) { const lab = slotLabel(s.k, s.name); lab.position.set((x0 + x1) / 2, 1.1, (z0 + z1) / 2); sg.add(lab); }
+    // a dashed pipe run across the gap to the part before it
+    const prev = L.slots[s.k - 1], [ai, aj] = ROW[L.dir];
+    const ax = prev.i * TILE + TILE + ai * TILE, az = prev.j * TILE + TILE + aj * TILE, bx = s.i * TILE + TILE - ai * TILE, bz = s.j * TILE + TILE - aj * TILE;
+    for (let f = 0.1; f < 0.95; f += 0.4) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(ai ? 0.18 : 0.08, 0.02, aj ? 0.18 : 0.08), line);
+      m.position.set(ax + (bx - ax) * f + ai * 0.09, 0.11, az + (bz - az) * f + aj * 0.09); m.renderOrder = 3; sg.add(m);
+    }
+    g.add(sg); g.userData.slots.push(sg);
+  }
+  island.add(g);
+  return g;
+}
+const dropGhost = g => { if (!g) return; island.remove(g); g.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); };
+// While the player is choosing where the Ice Melter goes, the whole site is shown with it.
+let sitePreview = null, previewKey = '';
+export function showRefineryPreview(check) {
+  const L = check && check.refineryPreview, key = L ? `${L.slots[0].i},${L.slots[0].j},${L.dir},${check.ok}` : '';
+  if (key === previewKey) return;
+  previewKey = key; dropGhost(sitePreview); sitePreview = null;
+  if (L) sitePreview = siteGhost(L, { bad: !check.ok });
+}
+// The refinery site, once an Ice Melter has been placed (or null).
+export const refinerySite = () => { const p = placed.find(q => q.refinery); return p ? p.refinery : null; };
+
 // ---------- placing ----------
 export const placed = []; // { type, x, z, group, conduit, state: 'planned' | 'building' | 'laying' | 'done', progress }
 
@@ -1000,9 +1209,10 @@ export function porchAt(type, tile) {
 export function footprintCentre(type, tile) { const n = BUILDINGS[type].size * TILE; return { x: tile.i * TILE + n / 2, z: tile.j * TILE + n / 2 }; }
 
 // Can this building go here? Returns { ok, why, footprint, run }.
-export function checkPlace(type, tile) {
+export function checkPlace(type, tile, { dir = null, restoring = false } = {}) {
   if (!tile) return { ok: false, why: 'Point at the snow.' };
   const footprint = footprintAt(type, tile);
+  if (footprint.some(t => t && t.refinery)) return { ok: false, why: "That ground is kept for the Fuel Refinery's other parts. Pick open snow somewhere else." };
   if (footprint.some(t => !t || !t.open)) return { ok: false, why: 'That ground is taken. Pick open snow.' };
   const porch = porchAt(type, tile);
   if (porch.some(t => !t || !t.open)) return { ok: false, why: 'The greenhouse door needs open snow in front of it. Try a spot nearby.' };
@@ -1020,14 +1230,20 @@ export function checkPlace(type, tile) {
     if (boxesIn([...footprint, ...corridor.tiles])) return { ok: false, why: 'Its corridor would wall in some ground, so the bots could not get there. Try a spot nearby.' };
     return { ok: true, footprint, porch, run: [], corridor, source };
   }
-  const run = routeConduit(footprint);
-  if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.' };
-  return { ok: true, footprint, porch, run, source };
+  let refinery = null;
+  if (b.refinery && !refinerySite()) { // the first refinery part picks the site for all of them
+    const r = refineryAt(tile, dir, restoring);
+    if (!r.ok) return { ok: false, why: r.why, refineryPreview: r.layout };
+    refinery = r.layout;
+  }
+  const run = routeConduit(footprint, refinery ? refinery.tiles : []);
+  if (!run) return { ok: false, why: 'A conduit cannot reach the base from there.', refineryPreview: refinery };
+  return { ok: true, footprint, porch, run, source, refinery, refineryPreview: refinery };
 }
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
-export function place(type, tile, { restoring = false } = {}) {
-  const check = checkPlace(type, tile);
+export function place(type, tile, { restoring = false, dir = null } = {}) {
+  const check = checkPlace(type, tile, { dir, restoring });
   if (!check.ok || (!restoring && !canAfford(type))) return null;
   if (!restoring) for (const [good, n] of Object.entries(BUILDINGS[type].cost)) addStock(good, -n);
   const c = footprintCentre(type, tile);
@@ -1035,16 +1251,19 @@ export function place(type, tile, { restoring = false } = {}) {
   for (const t of check.run) { t.open = false; t.conduit = true; refreshTile(t); }  // still fine to drive over
   for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); }
   if (check.corridor) for (const t of check.corridor.tiles) { t.open = false; t.walk = false; t.corridor = true; refreshTile(t); } // the walkway: bots go round it
+  if (check.refinery) for (const t of check.refinery.tiles) if (t.open) { t.open = false; t.refinery = true; refreshTile(t); } // kept for the later parts (still fine to drive over)
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   if (group.userData.stages) { group.scale.set(1, 1, 1); for (const sg of group.userData.stages) { sg.scale.y = 0.02; sg.visible = false; } }
   island.add(group);
   const plan = planModel(type, c);
   if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
+  if (check.refinery) { group.rotation.y = ROW_YAW[check.refinery.dir]; plan.rotation.y = ROW_YAW[check.refinery.dir]; }
   if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
   site.joinKeys = site.corrJoins ? site.corrJoins.map(([k]) => k) : []; // other corridor tiles this one opens into
   site.corridorKeys = check.corridor ? check.corridor.tiles.map(tkey) : [];
+  if (check.refinery) site.refinery = { dir: check.refinery.dir, layout: check.refinery, ghost: siteGhost(check.refinery) };
   placed.push(site);
   return site;
 }
@@ -1078,6 +1297,10 @@ export function removeSite(site) {
   // a conduit tile goes back to plain snow unless another building's conduit shares it
   for (const t of site.run || []) if (!placed.some(o => (o.run || []).includes(t))) { t.conduit = false; t.open = true; refreshTile(t); }
   if (site.source && site.source.usedBy === site.type) site.source.usedBy = null;
+  if (site.refinery) { // the whole refinery site is given back
+    dropGhost(site.refinery.ghost);
+    for (const t of site.refinery.layout.tiles) if (t && t.refinery) { t.refinery = false; t.open = !t.conduit; refreshTile(t); }
+  }
   return true;
 }
 
@@ -1089,15 +1312,16 @@ export function reserveGround(list) {
     if (!BUILDINGS[b.type]) continue;
     const tile = tileIJ(b.i, b.j);
     if (!tile) continue;
-    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile)]) if (t) { t.reserved = true; reservedTiles.push(t); }
+    const site = BUILDINGS[b.type].refinery && ROW[b.dir] ? refineryLayout(tile, b.dir).tiles : []; // a refinery keeps its whole row
+    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile), ...site]) if (t) { t.reserved = true; reservedTiles.push(t); }
   }
 }
 export function releaseGround() { while (reservedTiles.length) reservedTiles.pop().reserved = false; }
 
 // Put a saved building back (already paid for). If it was finished, it appears finished, conduit and all.
-export function restoreBuilding(type, tile, done) {
+export function restoreBuilding(type, tile, done, dir = null) {
   if (type === 'radioTower') type = 'radioDish';
-  let site = place(type, tile, { restoring: true });
+  let site = place(type, tile, { restoring: true, dir: ROW[dir] ? dir : null });
   // older saves had a smaller greenhouse: if the new, bigger one does not fit where it stood, try a step to each side
   for (const [di, dj] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2], [-2, -1], [-1, -2], [-2, -2]]) {
     if (site || type !== 'greenhouse') break;
@@ -1122,7 +1346,13 @@ export function updateBuildings(t, dt) {
     if (p.corrJoins && p.state === 'done') openUpJoins(p);
     const u = p.group.userData, running = working(p);
     const cooking = running && !!p.worker; // (the Canteen's stove and chimney only work while its cook is at the stove)
-    if (u.steam) u.steam.visible = u.hobs ? cooking : running;
+    if (u.steam) u.steam.visible = u.hobs ? cooking : u.heater ? !!p.melting : running;
+    if (u.heater) { // the Ice Melter: its coil glows while it melts, the sight glass shows the meltwater, the light shows it is running
+      u.heater.emissiveIntensity = p.melting ? 0.9 + Math.sin(t * 2.2) * 0.15 : 0;
+      u.melt.scale.y = Math.max(0.03, Math.min(1, p.meltFrac || 0));
+      u.status.emissiveIntensity = p.melting ? 1.4 : 0;
+    }
+    if (p.refinery) p.refinery.ghost.userData.slots.forEach((sg, k) => { if (sg) sg.visible = !placed.some(q => q.type === REFINERY[k].type); });
     if (u.hobs) u.hobs.visible = cooking;
     if (u.lamp) u.lamp.visible = running;
     if (u.pocket) { // the Canteen's door slides into its wall while someone walks through
