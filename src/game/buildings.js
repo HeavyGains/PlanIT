@@ -1282,6 +1282,7 @@ export function place(type, tile, { restoring = false, dir = null, rot = null } 
   if (turn && !check.corridor && !check.refinery) { group.rotation.y = turn * Math.PI / 2; plan.rotation.y = turn * Math.PI / 2; }
   if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
+  site.joinLinks = site.corrJoins; // (kept: a home that moves away closes these openings again)
   site.joinKeys = site.corrJoins ? site.corrJoins.map(([k]) => k) : []; // other corridor tiles this one opens into
   site.corridorKeys = check.corridor ? check.corridor.tiles.map(tkey) : [];
   if (check.refinery) site.refinery = { dir: check.refinery.dir, layout: check.refinery, ghost: siteGhost(check.refinery) };
@@ -1294,6 +1295,7 @@ export function place(type, tile, { restoring = false, dir = null, rot = null } 
 // cost not yet used. A building whose conduit or corridor is already being laid is finished, so it cannot be cancelled.
 export function cancelInfo(site) {
   if (!site || site.state === 'done' || site.state === 'laying') return { ok: false, why: 'It is nearly finished: the conduit is being laid.' };
+  if (site.from) return { ok: true, refund: {}, moved: true }; // a building on the move goes back where it was
   const mine = new Set(site.corridorKeys || []);
   if (mine.size && placed.some(o => o !== site && (o.joinKeys || []).some(k => mine.has(k))))
     return { ok: false, why: "Another home's corridor runs into this one. Cancel that home first." };
@@ -1304,13 +1306,14 @@ export function cancelInfo(site) {
 }
 // Take an unfinished building away: its model, plan, conduit or corridor pieces go, and its ground is open again.
 // (The caller stops the builder bot and pays back cancelInfo(site).refund.)
-export function removeSite(site) {
+export function removeSite(site, { keepMeshes = false } = {}) {
   const i = placed.indexOf(site);
   if (i < 0) return false;
   placed.splice(i, 1);
-  island.remove(site.group); island.remove(site.plan);
-  if (site.conduit.group) island.remove(site.conduit.group);
-  else for (const h of site.conduit.segs) island.remove(h);
+  island.remove(site.plan);
+  if (!keepMeshes) dropMeshes(site);
+  if (site.pack) dropPack(site);
+  if (site.state === 'done') closeJoins(site);
   for (const k of site.corridorKeys || []) corridorTiles.delete(k);
   const tile = tileIJ(site.tile.i, site.tile.j);
   const free = t => { if (!t) return; t.open = !t.conduit; t.walk = true; t.porch = false; t.corridor = false; refreshTile(t); };
@@ -1320,7 +1323,7 @@ export function removeSite(site) {
   for (const t of site.run || []) if (!placed.some(o => (o.run || []).includes(t))) { t.conduit = false; t.open = true; refreshTile(t); }
   if (site.source && site.source.usedBy === site.type) site.source.usedBy = null;
   if (site.refinery) { // the whole refinery site is given back
-    dropGhost(site.refinery.ghost);
+    dropGhost(site.refinery.ghost); site.refinery.ghost = null;
     for (const t of site.refinery.layout.tiles) if (t && t.refinery) { t.refinery = false; t.open = !t.conduit; refreshTile(t); }
   }
   return true;
@@ -1335,7 +1338,9 @@ export function reserveGround(list) {
     const tile = tileIJ(b.i, b.j);
     if (!tile) continue;
     const site = BUILDINGS[b.type].refinery && ROW[b.dir] ? refineryLayout(tile, b.dir).tiles : []; // a refinery keeps its whole row
-    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile, b.rot), ...site]) if (t) { t.reserved = true; reservedTiles.push(t); }
+    // a building that was being moved also keeps the spot it came from, so it can still be put back there
+    const from = b.from && tileIJ(b.from.i, b.from.j), back = from ? [...footprintAt(b.type, from), ...porchAt(b.type, from, b.from.rot)] : [];
+    for (const t of [...footprintAt(b.type, tile), ...porchAt(b.type, tile, b.rot), ...site, ...back]) if (t) { t.reserved = true; reservedTiles.push(t); }
   }
 }
 export function releaseGround() { while (reservedTiles.length) reservedTiles.pop().reserved = false; }
@@ -1351,14 +1356,120 @@ export function restoreBuilding(type, tile, done, dir = null, rot = null) {
     if (t) site = place(type, t, { restoring: true, rot });
   }
   if (!site) return null;
-  if (done) {
-    site.state = 'done'; site.progress = 1;
-    site.group.visible = true; site.group.scale.set(1, 1, 1); site.plan.visible = false;
-    for (const sg of site.group.userData.stages || []) { sg.scale.y = 1; sg.visible = true; }
-    for (const seg of site.conduit.segs) seg.visible = true;
-    if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
-  }
+  if (done) finishSite(site);
   return site;
+}
+// Show a building finished at once, conduit and all.
+function finishSite(site) {
+  site.state = 'done'; site.progress = 1;
+  site.group.visible = true; site.group.scale.set(1, 1, 1); site.plan.visible = false;
+  for (const sg of site.group.userData.stages || []) { sg.scale.y = 1; sg.visible = true; }
+  for (const seg of site.conduit.segs) seg.visible = true;
+  if (site.group.userData.plants) for (const pl of site.group.userData.plants) pl.scale.setScalar(1);
+}
+
+// ---------- moving a finished building ----------
+// The player taps a building, then Move: a ghost picks the new spot (and turn) while the building still stands.
+// On Move here, its ground, conduit and corridor are handed over to the new spot at once, and the builder bot drives
+// over, packs the old one up (it folds down stage by stage and its conduit rolls up), carries it, and builds it again
+// at the new spot. Moving is free. The old ground stays blocked until it is packed up, so nothing is built on top of it.
+const siteTiles = site => {
+  const tile = tileIJ(site.tile.i, site.tile.j);
+  if (!tile) return [];
+  const corr = (site.corridorKeys || []).map(k => { const [i, j] = k.split(',').map(Number); return tileIJ(i, j); });
+  return [...new Set([...footprintAt(site.type, tile), ...porchAt(site.type, tile, site.rot), ...corr, ...(site.run || []), ...(site.refinery ? site.refinery.layout.tiles : [])])].filter(Boolean);
+};
+function dropMeshes(site) {
+  island.remove(site.group);
+  if (site.conduit.group) island.remove(site.conduit.group);
+  else for (const h of site.conduit.segs) island.remove(h);
+}
+// A moved home's corridor no longer runs into the corridor tiles it joined: close those openings again.
+function closeJoins(site) {
+  for (const [k, l] of site.joinLinks || []) {
+    const e = corridorTiles.get(k);
+    if (!e) continue;
+    for (const [s] of l) e.links.delete(s);
+    buildTilePiece(e);
+  }
+}
+// Can this building be moved at all? { ok, why }
+export function canMove(site) {
+  if (!site || site.state !== 'done') return { ok: false, why: 'Only a finished building can be moved.' };
+  const mine = new Set(site.corridorKeys || []);
+  const other = mine.size && placed.find(o => o !== site && (o.joinKeys || []).some(k => mine.has(k)));
+  if (other) return { ok: false, why: `The ${BUILDINGS[other.type].name}'s corridor runs through this one, so it has to stay. Move the ${BUILDINGS[other.type].name} first.` };
+  return { ok: true };
+}
+// Would it fit at this spot, if it were not standing where it is now? (Checked with the building lifted off the map
+// for a moment: its own ground, conduit and corridor count as free, so it can also move just a step.)
+export function checkMove(site, tile, rot) {
+  const tiles = siteTiles(site), snap = tiles.map(t => [t, t.open, t.walk, t.conduit, t.porch, t.corridor, t.refinery]);
+  const corr = (site.corridorKeys || []).map(k => [k, corridorTiles.get(k)]);
+  const at = placed.indexOf(site), used = site.source ? site.source.usedBy : null;
+  placed.splice(at, 1);
+  for (const [k] of corr) corridorTiles.delete(k);
+  if (site.source && used === site.type) site.source.usedBy = null;
+  for (const t of tiles) {
+    if (t.refinery && site.refinery) t.refinery = false;
+    if ((site.run || []).includes(t) && !placed.some(o => (o.run || []).includes(t))) t.conduit = false;
+    t.porch = false; t.corridor = false; t.walk = true; t.open = !t.conduit && !t.refinery;
+  }
+  let check;
+  try { check = checkPlace(site.type, tile, { rot }); }
+  finally {
+    for (const [t, open, walk, conduit, porch, corridor, refinery] of snap) Object.assign(t, { open, walk, conduit, porch, corridor, refinery });
+    for (const [k, e] of corr) if (e) corridorTiles.set(k, e);
+    placed.splice(at, 0, site);
+    if (site.source) site.source.usedBy = used;
+  }
+  return check;
+}
+// Move it: returns the new site (unfinished, for the builder bot), or null if it does not fit there.
+export function moveSite(old, tile, rot) {
+  const pre = checkMove(old, tile, rot);
+  if (!pre.ok) return null;
+  const from = { i: old.tile.i, j: old.tile.j, rot: old.rot ?? 0, dir: old.refinery ? old.refinery.dir : null };
+  const oldTiles = siteTiles(old), walkWas = new Map(oldTiles.map(t => [t, t.walk]));
+  const pack = { group: old.group, segs: old.conduit.segs, conduitGroup: old.conduit.group, x: old.x, z: old.z, type: old.type, done: false, held: [] };
+  removeSite(old, { keepMeshes: true });
+  const site = place(old.type, tile, { restoring: true, rot });
+  if (!site) { // (it fitted a moment ago, so this should not happen: put it straight back)
+    const back = place(old.type, tileIJ(from.i, from.j), { restoring: true, rot: from.rot, dir: from.dir });
+    island.remove(pack.group); if (pack.conduitGroup) island.remove(pack.conduitGroup); else for (const h of pack.segs) island.remove(h);
+    if (back) finishSite(back);
+    return null;
+  }
+  site.from = from;
+  const now = new Set(siteTiles(site));
+  pack.held = oldTiles.filter(t => !now.has(t) && !t.conduit && !t.corridor && !t.refinery);
+  for (const t of pack.held) { t.open = false; t.walk = walkWas.get(t); t.held = true; refreshTile(t); }
+  site.pack = pack;
+  return site;
+}
+// The builder bot has packed the old building up: take it off the map and free the ground it held.
+export function packedUp(site) {
+  if (!site.pack || site.pack.done) return;
+  dropPack(site);
+}
+function dropPack(site) {
+  const pack = site.pack;
+  if (pack.done) return;
+  pack.done = true;
+  island.remove(pack.group);
+  if (pack.conduitGroup) island.remove(pack.conduitGroup); else for (const h of pack.segs) island.remove(h);
+  for (const t of pack.held) if (t.held) { t.held = false; t.open = !t.conduit && !t.corridor && !t.refinery && !t.porch; t.walk = !t.corridor && !t.porch; refreshTile(t); }
+}
+// Cancel a move: the building goes back where it was, finished. If that ground has been taken since (only possible
+// after loading a saved game), it is finished where it was going instead. Returns the building.
+export function undoMove(site) {
+  const from = site.from, type = site.type, here = { i: site.tile.i, j: site.tile.j, rot: site.rot };
+  removeSite(site);
+  let back = place(type, tileIJ(from.i, from.j), { restoring: true, rot: from.rot, dir: from.dir });
+  if (!back && !BUILDINGS[type].refinery) back = place(type, tileIJ(from.i, from.j), { restoring: true }); // (its door another way, if a corridor cannot reach the old side now)
+  if (!back) back = place(type, tileIJ(here.i, here.j), { restoring: true, rot: here.rot });
+  if (back) finishSite(back);
+  return back;
 }
 
 export function updateBuildings(t, dt) {

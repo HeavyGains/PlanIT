@@ -16,9 +16,9 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS, recallBuddy } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
-import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview, canTurn } from './game/buildings.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview, canTurn, canMove, checkMove, moveSite, undoMove, siteKey } from './game/buildings.js';
 import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK } from './game/refinery.js';
-import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
+import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite, moveJob, returnToWork } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
 import { isExplored } from './game/fog.js';
@@ -162,6 +162,7 @@ for (const good of Object.keys(GOODS)) showCount(good);
 // ---------- building ----------
 const buildBtn = document.getElementById('build'), buildMenu = document.getElementById('buildMenu');
 let placing = null;        // the building type being placed, or null
+let moving = null;         // the finished building being moved (placing is then its type), or null
 let picked = null;         // the spot chosen for the building (its corner tile), where the build bar pops up
 let turn = null;           // the quarter turns the player has given it (null until they tap Rotate: the game picks the best way)
 let shownTurn = 0;         // the way the ghost faces right now
@@ -180,7 +181,7 @@ function anchorFor(type, t) { if (!t) return null; const off = Math.floor((BUILD
 function showGhost(tile) {
   arrow.visible = false;
   if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); return null; }
-  const check = checkPlace(placing, tile, { rot: turn }), c = footprintCentre(placing, tile);
+  const check = moving ? checkMove(moving, tile, turn) : checkPlace(placing, tile, { rot: turn }), c = footprintCentre(placing, tile);
   const n = BUILDINGS[placing].size / 2;
   ghost.position.set(c.x, 0.76, c.z); ghost.scale.set(n, 1, n); ghost.visible = true;
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
@@ -311,8 +312,30 @@ stopBuildBtn.type = 'button'; stopBuildBtn.className = 'cancelSmall'; stopBuildB
 buildBtn.before(stopBuildBtn);
 stopBuildBtn.onclick = () => { const list = unfinished(); if (list.length) showCancelCard(list[list.length - 1]); }; // the newest one first
 const goodsText = cost => Object.entries(cost).map(([g, n]) => `${n} ${GOODS[g] ? GOODS[g].label.toLowerCase() : g}`).join(' and ');
+function showMoveCancelCard(site) {
+  const b = BUILDINGS[site.type];
+  const status = site.pack && !site.pack.done ? 'The builder bot is on its way to pack it up.' : site.state === 'building' ? `It is ${Math.round((site.progress || 0) * 100)}% rebuilt at its new spot.` : 'It is packed up on the builder bot.';
+  jobCard.innerHTML = `
+    <div class="big" aria-hidden="true">${b.icon || '🏗️'}</div>
+    <h2>Moving the ${b.name}</h2>
+    <p>${status} Changed your mind? It can go straight back where it was.</p>
+    <div class="row"><button type="button" class="stop" data-act="back">↩ Put it back</button><button type="button" data-act="keep">Keep moving it</button></div>`;
+  jobCard.hidden = false;
+  jobCard.querySelector('[data-act="back"]').onclick = () => {
+    jobCard.hidden = true;
+    if (!cancelInfo(site).ok) { say('It is nearly finished at its new spot.', 5); return; }
+    const key = siteKey(site);
+    dropSite(site);
+    const back = undoMove(site);
+    if (back) { for (const c of roster) if (c.job === key) c.job = siteKey(back); returnToWork(back); }
+    say(back ? `The ${b.name} is back where it was.` : `The ${b.name} could not be put back.`, 6);
+    syncBuild(); saveGame();
+  };
+  jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
+}
 function showCancelCard(site) {
   const b = BUILDINGS[site.type], info = cancelInfo(site);
+  if (info.moved) return showMoveCancelCard(site);
   const status = site.state === 'building' ? `It is ${Math.round((site.progress || 0) * 100)}% built.` : 'The builder bot has not started it yet.';
   const back = info.ok ? (Object.keys(info.refund).length ? `Cancel it and you get back ${goodsText(info.refund)}.` : 'Cancel it? It is almost done, so nothing would come back.') : info.why;
   jobCard.innerHTML = `
@@ -333,9 +356,21 @@ function showCancelCard(site) {
   };
   jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
 }
-function stopPlacing() { placing = null; picked = null; turn = null; siteBar.hidden = true; arrow.visible = false; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
+// While a building is being moved, the one standing there now is shown faded, so the ghost of the new spot stands out.
+function fade(group, on) {
+  group.traverse(o => {
+    if (!o.isMesh) return;
+    if (on && !o.userData.realMat) {
+      o.userData.realMat = o.material;
+      o.material = [].concat(o.material).map(m => { const c = m.clone(); c.transparent = true; c.opacity = (m.opacity ?? 1) * 0.35; c.depthWrite = false; return c; });
+      if (!Array.isArray(o.userData.realMat)) o.material = o.material[0];
+    } else if (!on && o.userData.realMat) { [].concat(o.material).forEach(m => m.dispose()); o.material = o.userData.realMat; delete o.userData.realMat; }
+  });
+}
+function cancelPlacing() { const was = moving; stopPlacing(); say(was ? `Move cancelled. The ${BUILDINGS[was.type].name} stays where it is.` : 'Building cancelled. Nothing was spent.', 4); }
+function stopPlacing() { if (moving) { fade(moving.group, false); moving = null; } placing = null; picked = null; turn = null; siteBar.hidden = true; arrow.visible = false; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
-  if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); return; }
+  if (placing) { cancelPlacing(); return; }
   if (choosing) setChoosing(false);
   if (hauling) setHauling(false);
   closeGoal(); // the goal card never sits over the build menu
@@ -348,7 +383,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !buildMenu.hidden) 
 // Escape leaves whatever is being picked (placing a building, scout stops, haul spots) with nothing sent
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); }
+  if (placing) { cancelPlacing(); }
   else if (choosing) { setChoosing(false); say('Scouting cancelled. Nothing was sent.', 4); }
   else if (hauling) { setHauling(false); say('Hauling cancelled. Nothing was sent.', 4); }
 });
@@ -371,6 +406,7 @@ function syncSiteBar() {
   siteBar.querySelector('[data-act="build"]').classList.toggle('off', !ok);
   siteBar.querySelector('[data-act="build"]').setAttribute('aria-disabled', String(!ok));
   siteBar.querySelector('[data-act="turn"]').hidden = !canTurn(placing);
+  siteBar.querySelector('[data-act="build"]').textContent = moving ? '✓ Move here' : '✓ Build here';
 }
 function turnBuilding() {
   if (!placing) return;
@@ -382,6 +418,17 @@ function buildHere() {
   const b = BUILDINGS[placing];
   siteCheck = showGhost(picked); syncSiteBar();
   if (!siteCheck || !siteCheck.ok) { say(siteCheck ? siteCheck.why : 'Tap the snow to pick a spot first.', 6); return; }
+  if (moving) { // pack it up and build it again at the new spot: free
+    const old = moving, oldKey = siteKey(old), worker = assignedTo(old);
+    fade(old.group, false); moving = null;
+    const site = moveSite(old, picked, turn ?? 0);
+    if (!site) { say('That did not work. Try another place.', 4); stopPlacing(); return; }
+    moveJob(oldKey, site);
+    sendBuilder(site);
+    say(`The builder bot is on its way to move the ${b.name}. It packs it up, carries it over and builds it again, for free.${worker ? ` ${worker.name} waits in the dome until it is ready.` : ''}`, 9);
+    stopPlacing(); saveGame();
+    return;
+  }
   const site = place(placing, picked, { rot: turn });
   if (!site) { say('That did not work. Try another place.', 4); return; }
   sendBuilder(site);
@@ -390,7 +437,7 @@ function buildHere() {
 }
 siteBar.querySelector('[data-act="turn"]').onclick = turnBuilding;
 siteBar.querySelector('[data-act="build"]').onclick = buildHere;
-siteBar.querySelector('[data-act="cancel"]').onclick = () => { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); };
+siteBar.querySelector('[data-act="cancel"]').onclick = cancelPlacing;
 addEventListener('keydown', e => { if ((e.key === 'r' || e.key === 'R') && placing && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) turnBuilding(); });
 // The bar sits just below the building on screen (or just above it), and never covers the meters or the buttons.
 const keepClear = () => ['#meters', '.bar', '.scout', '#stock', '#missions', '#goalBanner', '#healthRow'].map(q => document.querySelector(q)).filter(Boolean).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0); // (fixed panels have no offsetParent, so measure them)
@@ -681,13 +728,43 @@ function openBuilding(tile) {
   const site = buildingAt(tile);
   if (!site) return false;
   const b = BUILDINGS[site.type];
+  cardSite = site.state === 'done' ? site : null;
   if (site.state !== 'done') { if (site.state === 'laying') say(`The ${b.name} is nearly finished: the builder bot is laying its ${b.corridor ? 'corridor' : 'conduit'}.`, 5); else showCancelCard(site); return true; }
   if (site.type === 'radioDish') { showDishCard(site); return true; }
   if (site.type === 'iceMelter') { showMelterCard(); return true; }
   if (site.type === 'canteen') say(canteenNews(), 9); // what the kitchen is doing, and then the cook's job card
-  if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
+  if (!hasJobs(site.type)) { showPlainCard(site); return true; }
   showJobCard(site);
   return true;
+}
+// ---------- moving a finished building: tap it, then Move ----------
+const MOVE_BTN = '<button type="button" data-act="move">✥ Move</button>';
+let cardSite = null; // the building whose card is open
+jobCard.addEventListener('click', e => { if (e.target.closest('[data-act="move"]') && cardSite) { jobCard.hidden = true; startMove(cardSite); } });
+function startMove(site) {
+  const ok = canMove(site);
+  if (!ok.ok) { say(ok.why, 7); return; }
+  if (placing) stopPlacing();
+  if (choosing) setChoosing(false);
+  if (hauling) setHauling(false);
+  closeGoal(); buildMenu.hidden = true;
+  moving = site; placing = site.type; turn = site.rot ?? 0; picked = null;
+  fade(site.group, true); syncBuild(); showSourceRings(site.type);
+  const b = BUILDINGS[site.type];
+  say(b.source ? `Where should the ${b.name} go? It has to stay inside a glowing ring. Tap a spot, then ✓ Move here.`
+    : b.refinery ? `Where should the ${b.name} go? The whole Fuel Refinery site moves with it. Tap a spot, then ✓ Move here.`
+    : `Where should the ${b.name} go? Tap a spot, turn it with ⟳ Rotate, then ✓ Move here. Moving is free.`, 10);
+}
+// A building nobody works at still gets a card, so it can be moved.
+function showPlainCard(site) {
+  const b = BUILDINGS[site.type];
+  jobCard.innerHTML = `
+    <div class="big" aria-hidden="true">${b.icon || '🏗️'}</div>
+    <h2>${b.name}</h2>
+    <p>It runs by itself, so nobody needs to work here.</p>
+    <div class="row">${MOVE_BTN}<button type="button" data-act="close">Close</button></div>`;
+  jobCard.hidden = false;
+  jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
 }
 function showJobCard(site) {
   const b = BUILDINGS[site.type], here = assignedTo(site);
@@ -703,7 +780,7 @@ function showJobCard(site) {
         <span class="tx"><b>${c.name}${fit ? ' ★' : ''}</b><small>${sp.name} · ${c === here ? 'works here now' : jobLine(c)}</small>${c === here ? '' : `<span class="fit">${fitNote(site.type, c.specialty)}</span>`}</span>
       </button>`;
     }).join('')}</div>
-    <div class="row">${here ? '<button type="button" data-act="home">Nobody</button>' : ''}<button type="button" data-act="close">Close</button></div>`;
+    <div class="row">${here ? '<button type="button" data-act="home">Nobody</button>' : ''}${MOVE_BTN}<button type="button" data-act="close">Close</button></div>`;
   jobCard.hidden = false;
   jobCard.querySelectorAll('.person').forEach(btn => btn.onclick = () => {
     const c = roster[+btn.dataset.i];
@@ -733,7 +810,7 @@ function drawMelterCard() {
     <p>${help}</p>
     <div class="melt"><span class="gauge" aria-hidden="true"><span class="fill" style="width:${Math.round(n / MELT_TANK * 100)}%"></span></span><small>Meltwater ${n} / ${MELT_TANK}</small></div>
     <p class="sci"><span aria-hidden="true">🔬</span> ${b.fact}</p>
-    <div class="row"><button type="button" data-act="close">Close</button></div>`;
+    <div class="row">${MOVE_BTN}<button type="button" data-act="close">Close</button></div>`;
   if (html === melterHtml && !jobCard.hidden) return;
   melterHtml = html; jobCard.innerHTML = html; jobCard.classList.add('melter');
   jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
@@ -754,7 +831,7 @@ function showDishCard(site) {
     <div class="big" aria-hidden="true">📡</div>
     <h2>Radio Dish</h2>
     <p>${note}</p>
-    <div class="row">${busy || full ? '' : '<button type="button" class="go" data-act="call">📡 Call a shuttle</button>'}<button type="button" data-act="close">Close</button></div>`;
+    <div class="row">${busy || full ? '' : '<button type="button" class="go" data-act="call">📡 Call a shuttle</button>'}${MOVE_BTN}<button type="button" data-act="close">Close</button></div>`;
   jobCard.hidden = false;
   const call = jobCard.querySelector('[data-act="call"]');
   if (call) call.onclick = () => {
@@ -857,8 +934,14 @@ function canteenNews() {
   if (!greens) return `${cook.name} needs vegetables to cook! Build a Greenhouse, and well-fed colonists will work ${pct}% harder at their jobs.`;
   return 'The kitchen is paused: the Greenhouse has no power. Build more solar panels.';
 }
-crew.onStage = (site, k) => { const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
-crew.onDone = site => site.type === 'iceMelter' ? say(`The Ice Melter is running! It turns ice from storage into meltwater for the Fuel Refinery. ${BUILDINGS.iceMelter.fact} Tap it to see how it is doing.`, 14) : site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
+function movedIn(site) { // a moved building is finished at its new spot
+  site.from = null; site.pack = null;
+  returnToWork(site);
+  say(`The ${BUILDINGS[site.type].name} is in its new spot and running again!`, 8);
+  syncBuild(); saveGame();
+}
+crew.onStage = (site, k) => { if (site.from) return; const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
+crew.onDone = site => site.from ? movedIn(site) : site.type === 'iceMelter' ? say(`The Ice Melter is running! It turns ice from storage into meltwater for the Fuel Refinery. ${BUILDINGS.iceMelter.fact} Tap it to see how it is doing.`, 14) : site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
 // Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.
@@ -1090,4 +1173,4 @@ function tick() {
 function frame() { tick(); requestAnimationFrame(frame); }
 frame();
 window.__ready = true;
-window.__planit = { openBuilding, sampleFrom, journalBtn, assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life }; // handy for testing from the browser console
+window.__planit = { openBuilding, sampleFrom, journalBtn, assign, buildingAt, workerFigures, roster, arrival, startArrival, progress, saveGame, loadGame, startScoutRoute, grid, camera, controls, island, tick, blockers, spots, scout, buddy, startScoutAt, hauler, haulers, addHauler, work, sendHauler, sendHaulerRoute, stock, builder, crew, placed, BUILDINGS, checkPlace, place, sendBuilder, addStock, showSourceRings, life, placeAt, buildHere, turnBuilding, startMove }; // handy for testing from the browser console
