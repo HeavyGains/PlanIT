@@ -123,7 +123,7 @@ export function sourceFor(type, x, z) {
 export const canAfford = type => Object.entries(BUILDINGS[type].cost).every(([good, n]) => stock[good] >= n);
 
 // ---------- utility hubs: three inputs round the dome, where conduits end ----------
-// East, north and west of the dome (the airlock faces south-east, the storage tank sits south-west).
+// East, north and west of the dome (the airlock faces south-east).
 // A conduit always runs to whichever hub is nearest, so the routes stay short and tidy.
 export const HUBS = [[7.7, 1.2], [0.6, -7.7], [-8.4, -4.2]].map(([dx, dz]) => ({ x: BASE.x + dx, z: BASE.z + dz }));
 export const HUB = HUBS[0]; // (kept for anything that still wants "the" hub)
