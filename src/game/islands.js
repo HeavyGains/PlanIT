@@ -26,11 +26,11 @@ export const ISLANDS = [
         ] },
       { id: 'refinery', text: 'Build the Fuel Refinery parts',
         parts: [
-          { type: 'iceMelter',    name: 'Ice Melter',   icon: '🧊', level: 1 },
-          { type: 'electrolyzer', name: 'Electrolyzer', icon: '⚡', level: 2 },
-          { type: 'gasChiller',   name: 'Gas Chiller',  icon: '❄️', level: 3 },
-          { type: 'fuelTanks',    name: 'Fuel Tanks',   icon: '🛢️', level: 4 },
-          { type: 'fuelLine',     name: 'Fuel Line',    icon: '🔧', level: 5 },
+          { type: 'iceMelter',    name: 'Ice Melter',   icon: '🧊', level: 1, about: 'Melts ice from storage into meltwater for the refinery. It needs power, and it pauses whenever the colony needs help.' },
+          { type: 'electrolyzer', name: 'Electrolyzer', icon: '⚡', level: 2, about: 'Uses electricity to split meltwater into hydrogen and oxygen.' },
+          { type: 'gasChiller',   name: 'Gas Chiller',  icon: '❄️', level: 3, about: 'Chills the hydrogen and oxygen until they turn into liquids.' },
+          { type: 'fuelTanks',    name: 'Fuel Tanks',   icon: '🛢️', level: 4, about: 'Big insulated tanks that keep the liquid fuel icy cold.' },
+          { type: 'fuelLine',     name: 'Fuel Line',    icon: '🔧', level: 5, about: 'Pipes the finished fuel out to the launch pad.' },
         ] },
       { id: 'fuel', text: 'Fill the fuel tank', fill: 100, needs: 'refinery' },
     ],
@@ -42,6 +42,7 @@ export const ISLANDS = [
 export const goal = { island: 'homeFloe', fuel: 0, done: [] };
 export const currentIsland = () => ISLANDS.find(i => i.id === goal.island) || ISLANDS[0];
 export const colonyLevel = () => progress.level || 0;
+export const LEVEL_NAMES = ['Landing Site', 'Outpost', 'Base', 'Village', 'Town', 'Thriving Colony'];
 
 // a refinery part: 'built', 'open' (its blueprint can be built now), 'soon' (level reached, blueprint not in the game yet)
 // or 'locked' (the colony level is too low)

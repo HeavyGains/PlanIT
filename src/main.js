@@ -16,14 +16,15 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS, recallBuddy } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
-import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite } from './game/buildings.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview } from './game/buildings.js';
+import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK } from './game/refinery.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
 import { isExplored } from './game/fog.js';
 import { life, updateLife, TANK, BATTERY, POWER_USE, POWER_MAKE } from './game/life.js';
 import { saveGame, loadGame, newGame, startAutosave } from './game/save.js';
-import { currentIsland, goalProgress, stepProgress, stepWaiting, partState, newlyDone } from './game/islands.js';
+import { currentIsland, goalProgress, stepProgress, stepWaiting, partState, newlyDone, LEVEL_NAMES } from './game/islands.js';
 import { MISSIONS, LEVELS, POINTS_PER_MISSION, progress, current, checkMissions, onComplete, onLevelUp, awaitingHealth } from './game/missions.js';
 import { health, HEALTHY_FOR, updateHealth, beds, HEALTH_FACTS } from './game/health.js';
 import { roster, addColonist, nextSpecialty, arrivalsDue, START_CREW, SPECIALTIES, NAME_IDEAS } from './game/colonists.js';
@@ -168,16 +169,18 @@ canvas.addEventListener('pointerdown', e => { lastPointer = e.pointerType; });
 const ghost = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.32, depthWrite: false }));
 ghost.visible = false; ghost.renderOrder = 9; island.add(ghost);
 function showGhost(tile) {
-  if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); return null; }
+  if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); return null; }
   const check = checkPlace(placing, tile), c = footprintCentre(placing, tile);
   const n = BUILDINGS[placing].size / 2;
   ghost.position.set(c.x, 0.76, c.z); ghost.scale.set(n, 1, n); ghost.visible = true;
   ghost.material.color.setHex(check.ok ? 0x4fd8ff : 0xff8a4a);
   showCorridorPreview(corridorFor(check)); // a home shows the corridor it would get
+  showRefineryPreview(check);              // the Ice Melter shows the whole Fuel Refinery site it would pick
   return check;
 }
-// special buildings unlock when their crystal has been sampled (in test mode they are always open)
-const isUnlocked = b => !b.unlock || TEST_MODE || !!(progress.samples && progress.samples.count[b.unlock]);
+// special buildings unlock when their crystal has been sampled, and refinery parts at a colony level (in test mode they are always open)
+const levelReached = b => b.level == null || TEST_MODE || (progress.level || 0) >= b.level;
+const isUnlocked = b => levelReached(b) && (!b.unlock || TEST_MODE || !!(progress.samples && progress.samples.count[b.unlock]));
 const HAULER_COST = { ice: 10, crystal: 1 }; // a glow crystal for its little computer
 // The build menu is tiered: a short column of groups beside the Build button, and the group you pick flies out
 // beside it with its buildings. Every group holds only a few, so nothing ever needs scrolling.
@@ -185,6 +188,7 @@ const CATS = [
   { key: 'life',    name: 'Life support',    icon: '💧', note: 'water, air and food', types: ['waterStation', 'airMaker', 'greenhouse'] },
   { key: 'power',   name: 'Power',           icon: '⚡', note: 'electricity',         types: ['solar', 'geothermal'] },
   { key: 'colony',  name: 'Colony',          icon: '🏠', note: 'homes, food, storage', types: ['habitat', 'canteen', 'storage'] },
+  { key: 'refinery', name: 'Fuel Refinery',  icon: '🚀', note: 'launch fuel parts',   types: ['iceMelter'] },
   { key: 'special', name: 'Special',         icon: '✨', note: 'crystal blueprints',  types: [] },
   { key: 'bots',    name: 'Bots',            icon: '🤖', note: 'helpers',             types: ['hauler'] },
 ];
@@ -201,6 +205,12 @@ function cardFor(type) {
   if (type === 'hauler') return haulerCard();
   const b = BUILDINGS[type];
   if (b.limit && placed.filter(p => p.type === type).length >= b.limit) return null; // only one of these, and it is already up
+  if (!levelReached(b)) { // a refinery part: shown locked, saying which colony level unlocks it
+    const lv = `colony level ${b.level} (${LEVEL_NAMES[b.level]})`, card = document.createElement('button'); card.type = 'button'; card.className = 'card locked';
+    card.innerHTML = `<span class="pic" aria-hidden="true">🔒</span><span class="txt"><b>${b.name}</b><small>Unlocks at ${lv}.</small></span>`;
+    card.onclick = () => say(`The ${b.name} unlocks when the colony reaches ${lv}. Finish the missions and keep the colony healthy to grow!`, 8);
+    return card;
+  }
   if (!isUnlocked(b)) { // a special building: shown locked, saying which crystal sample unlocks it
     const m = MINERALS[b.unlock], card = document.createElement('button'); card.type = 'button'; card.className = 'card locked';
     card.innerHTML = `<span class="pic" aria-hidden="true">🔒</span><span class="txt"><b>${b.name}</b><small>Bring home a sample of ${m.name} ${m.icon} to unlock its blueprint.</small></span>`;
@@ -219,7 +229,9 @@ function cardFor(type) {
       say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
     }
     placing = type; armed = null; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
-    say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.` : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 10);
+    say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.`
+      : b.refinery ? `Pick the Fuel Refinery's site! The ${b.name} goes at one end, and the dashed outline shows room for all 5 parts. It needs a long strip of open, scouted snow. Blue means it fits.`
+      : `Tap open, scouted snow to place the ${b.name}. Blue means it fits.`, 12);
   };
   return card;
 }
@@ -306,7 +318,7 @@ function showCancelCard(site) {
   };
   jobCard.querySelector('[data-act="keep"]').onclick = () => { jobCard.hidden = true; };
 }
-function stopPlacing() { placing = null; armed = null; ghost.visible = false; showCorridorPreview(null); showSourceRings(null); syncBuild(); }
+function stopPlacing() { placing = null; armed = null; ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); showSourceRings(null); syncBuild(); }
 buildBtn.onclick = () => {
   if (placing) { stopPlacing(); say('Building cancelled. Nothing was spent.', 4); return; }
   if (choosing) setChoosing(false);
@@ -429,6 +441,8 @@ let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
   checkMissions(); drawMissions(); checkArrivals(); checkGoal(); healthNews(); syncBuild();
+  if (melterOpen && !jobCard.hidden) drawMelterCard();
+  if (!goalCard.hidden) drawGoalCard();
 }
 
 // ---------- colony health: the colony grows to the next level only while it stays healthy ----------
@@ -486,8 +500,8 @@ function drawGoalCard() {
     if (s.parts) body = `<div class="parts">${s.parts.map(pt => {
       const st = partState(pt);
       const sub = st === 'built' ? 'Built' : st === 'open' ? 'Ready to build' : st === 'soon' ? 'Blueprint coming soon' : `Unlocks at colony level ${pt.level}`;
-      return `<div class="part ${st}"><span class="pi" aria-hidden="true">${st === 'locked' ? '🔒' : st === 'built' ? '✓' : pt.icon}</span><b>${pt.name}</b><small>${sub}</small></div>`;
-    }).join('')}</div>`;
+      return `<button type="button" class="part ${st}${goalTip === pt.type ? ' picked' : ''}" data-part="${pt.type}"><span class="pi" aria-hidden="true">${st === 'locked' ? '🔒' : st === 'built' ? '✓' : pt.icon}</span><b>${pt.name}</b><small>${sub}</small></button>`;
+    }).join('')}</div>${partTip(s)}`;
     if (s.fill) body = `<div class="tank"><span class="gauge"><span class="fill" style="width:${pct(p.frac)}"></span></span>${wait ? '<small>Opens when the Fuel Refinery is built</small>' : ''}</div>`;
     const note = s.level != null ? `${s.note} · now ${LEVELS[progress.level].name}` : s.note || '';
     return `<li class="${done ? 'done' : ''}${wait ? ' wait' : ''}"><span class="num" aria-hidden="true">${done ? '✓' : k + 1}</span>`
@@ -504,6 +518,18 @@ function drawGoalCard() {
   lastGoalHtml = html; goalCard.innerHTML = html;
   goalCard.querySelector('.x').onclick = closeGoal;
   goalCard.querySelector('.go').onclick = closeGoal;
+  goalCard.querySelectorAll('[data-part]').forEach(btn => btn.onclick = () => { goalTip = goalTip === btn.dataset.part ? null : btn.dataset.part; drawGoalCard(); });
+}
+let goalTip = null; // the refinery part whose explanation is showing in the goal card
+function partTip(step) {
+  const pt = step.parts.find(p => p.type === goalTip);
+  if (!pt) return '<p class="partTip hint">Tap a part to see what it does.</p>';
+  const st = partState(pt);
+  const now = st === 'built' ? (pt.type === 'iceMelter' ? `Built! It is ${melterStatus().text.toLowerCase()}. Tap it on the map to see more.` : 'Built!')
+    : st === 'open' ? 'Ready to build: open Build, then Fuel Refinery.'
+    : st === 'soon' ? 'Its blueprint is coming soon.'
+    : `Unlocks at colony level ${pt.level} (${LEVEL_NAMES[pt.level]}).`;
+  return `<p class="partTip"><b>${pt.icon} ${pt.name}:</b> ${pt.about} ${now}</p>`;
 }
 let goalGreeting = ''; // "Welcome back!" on the button when a saved colony loads
 function openGoal(greeting = '') {
@@ -593,6 +619,7 @@ function openBuilding(tile) {
   const b = BUILDINGS[site.type];
   if (site.state !== 'done') { if (site.state === 'laying') say(`The ${b.name} is nearly finished: the builder bot is laying its ${b.corridor ? 'corridor' : 'conduit'}.`, 5); else showCancelCard(site); return true; }
   if (site.type === 'radioDish') { showDishCard(site); return true; }
+  if (site.type === 'iceMelter') { showMelterCard(); return true; }
   if (site.type === 'canteen') say(canteenNews(), 9); // what the kitchen is doing, and then the cook's job card
   if (!hasJobs(site.type)) { say(`${b.name}: it runs by itself, so nobody needs to work here.`, 5); return true; }
   showJobCard(site);
@@ -628,6 +655,28 @@ function showJobCard(site) {
   jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
+// ---------- the Ice Melter: Fuel Refinery part 1 ----------
+// Its card says what it is doing and why it is paused, and shows the meltwater tank. It updates while it is open.
+let melterOpen = false, melterHtml = '';
+function drawMelterCard() {
+  const st = melterStatus(), b = BUILDINGS.iceMelter, n = Math.floor(refinery.meltwater);
+  const help = st.running ? `It melts 1 ice from storage every ${MELT_TIME} seconds and uses ${POWER_USE.iceMelter} power.` : MELTER_HELP[st.key] || '';
+  const html = `
+    <div class="big" aria-hidden="true">${b.icon}</div>
+    <h2>${b.name}</h2>
+    <p class="sub">Fuel Refinery · part 1 of 5</p>
+    <p class="status ${st.running ? 'on' : 'off'}"><i aria-hidden="true"></i>${st.text}</p>
+    <p>${help}</p>
+    <div class="melt"><span class="gauge" aria-hidden="true"><span class="fill" style="width:${Math.round(n / MELT_TANK * 100)}%"></span></span><small>Meltwater ${n} / ${MELT_TANK}</small></div>
+    <p class="sci"><span aria-hidden="true">🔬</span> ${b.fact}</p>
+    <div class="row"><button type="button" data-act="close">Close</button></div>`;
+  if (html === melterHtml && !jobCard.hidden) return;
+  melterHtml = html; jobCard.innerHTML = html; jobCard.classList.add('melter');
+  jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
+}
+function showMelterCard() { melterOpen = true; melterHtml = ''; drawMelterCard(); jobCard.hidden = false; }
+// (the job card is shared: once something else is drawn in it, or it is closed, the Ice Melter stops redrawing it)
+new MutationObserver(() => { if (jobCard.hidden || !jobCard.querySelector('.melt')) { melterOpen = false; jobCard.classList.remove('melter'); } }).observe(jobCard, { attributes: true, attributeFilter: ['hidden'], childList: true });
 // ---------- the Radio Dish: the player calls a shuttle, and a new colonist arrives ----------
 // The dome has room for 6 colonists, and every finished Habitat Pod makes room for 2 more.
 const room = beds; // beds in the dome plus every finished home
@@ -745,7 +794,7 @@ function canteenNews() {
   return 'The kitchen is paused: the Greenhouse has no power. Build more solar panels.';
 }
 crew.onStage = (site, k) => { const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
-crew.onDone = site => site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
+crew.onDone = site => site.type === 'iceMelter' ? say(`The Ice Melter is running! It turns ice from storage into meltwater for the Fuel Refinery. ${BUILDINGS.iceMelter.fact} Tap it to see how it is doing.`, 14) : site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
 // Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.
@@ -945,6 +994,7 @@ function tick() {
   updateLife(dt * m);
   updateMeters(dt);
   updateHealth(dt * m, progress.level + 1);
+  updateRefinery(dt * m);
   updateMissions(dt);
   updateResources(t * m, dt);
   updateFog(t * m);

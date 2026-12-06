@@ -12,6 +12,7 @@ import { roster, setRoster } from './colonists.js';
 import { haulers, addHauler } from '../world/hauler.js';
 import { relinkJobs } from './jobs.js';
 import { goalSnapshot, restoreGoal } from './islands.js';
+import { refinerySnapshot, restoreRefinery } from './refinery.js';
 
 const KEY = TEST_MODE ? 'planit-test-save-v1' : 'planit-save-v1';
 const VERSION = 1;
@@ -23,12 +24,13 @@ function snapshot() {
     stock: { ...stock },
     life: { air: life.air, water: life.water, battery: life.battery },
     found: spots.map((s, i) => (s.found ? i : -1)).filter(i => i >= 0),
-    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done' })),
+    buildings: placed.map(p => ({ type: p.type, i: p.tile.i, j: p.tile.j, done: p.state === 'done', ...(p.refinery ? { dir: p.refinery.dir } : {}) })),
     fog: fogSnapshot(),
     colonists: roster.map(c => ({ ...c })),
     haulers: haulers.length,
     missions: { done: progress.done, points: progress.points, level: progress.level, hauled: progress.hauled, samples: progress.samples, calls: progress.calls || 0, journalOpened: !!progress.journalOpened },
     goal: goalSnapshot(),
+    refinery: refinerySnapshot(),
   };
 }
 
@@ -52,11 +54,12 @@ export async function loadGame() {
   while (haulers.length < (data.haulers || 1)) if (!addHauler({ rollOut: false })) break;
   if (data.missions) Object.assign(progress, { ...data.missions, done: [...(data.missions.done || [])], hauled: { ...progress.hauled, ...(data.missions.hauled || {}) } });
   restoreGoal(data.goal);
+  restoreRefinery(data.refinery);
   const unfinished = [];
   reserveGround(data.buildings || []);
   for (const b of data.buildings || []) {
     const tile = grid.byKey.get(b.i + ',' + b.j);
-    const site = tile && restoreBuilding(b.type, tile, b.done);
+    const site = tile && restoreBuilding(b.type, tile, b.done, b.dir);
     // if a building no longer fits where it stood (a newer, bigger version), give back what it cost
     if (!site && BUILDINGS[b.type] && !TEST_MODE) for (const [good, n] of Object.entries(BUILDINGS[b.type].cost)) stock[good] = (stock[good] || 0) + n;
     if (site && !b.done) unfinished.push(site);

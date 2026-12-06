@@ -362,7 +362,7 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #goalCard .checks span.ok { border-color: #7dffb0; color: #c9ffdf; }
 #goalCard .checks i { font-style: normal; }
 #goalCard .parts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
-#goalCard .part { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; padding: 4px 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--edge); }
+#goalCard .part { font: inherit; color: var(--ink); cursor: pointer; min-height: 44px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; padding: 4px 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--edge); }
 #goalCard .part .pi { font-size: 1.15rem; line-height: 1.2; }
 #goalCard .part b { font: 600 0.74rem var(--font-display); line-height: 1.15; }
 #goalCard .part small { font-size: 0.64rem; line-height: 1.2; }
@@ -417,3 +417,18 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 /* Cancel / Call back / Recall / Stop building: a clear small button above its big one, easy to hit with a finger */
 .scout button.cancelSmall, #scoutCancel { min-height: 44px !important; }
 #jobCard .row button.stop { background: rgba(255, 120, 90, 0.22); border-color: #ff9a7a; }
+
+/* goal card: tap a refinery part to read what it does */
+#goalCard .part.picked { box-shadow: 0 0 0 2px #ffd36a inset; }
+#goalCard .partTip { margin: 6px 0 0; padding: 6px 9px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); font-size: 0.8rem; line-height: 1.35; color: var(--ink); }
+#goalCard .partTip.hint { background: none; padding: 0 2px; color: var(--ink-dim); font-size: 0.74rem; }
+/* the Ice Melter card */
+#jobCard .sub { margin: 0 0 8px; font-size: 0.8rem; }
+#jobCard .status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 6px; font: 600 1rem var(--font-display); color: var(--ink); }
+#jobCard .status i { width: 10px; height: 10px; border-radius: 50%; background: #ffb54a; flex: none; }
+#jobCard .status.on i { background: #7dffb0; box-shadow: 0 0 6px #7dffb0; }
+#jobCard .melt { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+#jobCard .melt .gauge { position: relative; display: block; height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#jobCard .melt .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #3f9be0, #8fd8ff); transition: width 0.4s; }
+#jobCard .melt small { color: var(--ink-dim); font-size: 0.82rem; }
+#jobCard .sci { padding: 6px 10px; border-radius: 10px; background: rgba(79, 216, 255, 0.1); border: 1px solid rgba(143, 243, 255, 0.3); font-size: 0.84rem; line-height: 1.35; color: var(--ink); }
