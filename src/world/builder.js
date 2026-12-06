@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { island } from './island.js';
 import { AIRLOCK } from './colony.js';
 import { block } from '../grid.js';
-import { findPath } from '../game/pathfind.js';
+import { findPath, nearestWalkable } from '../game/pathfind.js';
 import { makeTrackedBot, makeDriver, botMats } from './bots.js';
 import { BUILDINGS, packedUp } from '../game/buildings.js';
 
@@ -80,7 +80,9 @@ function next() {
 function driveTo(at) {
   const dx = builder.position.x - at.x, dz = builder.position.z - at.z, l = Math.hypot(dx, dz) || 1;
   const reach = 2.3;
-  const path = findPath(builder.position.x, builder.position.z, at.x + dx / l * reach, at.z + dz / l * reach) || [];
+  // (on open ground: never parked on a corridor, a conduit box or anything else built)
+  const want = { x: at.x + dx / l * reach, z: at.z + dz / l * reach }, park = nearestWalkable(want.x, want.z, 4) || want;
+  const path = findPath(builder.position.x, builder.position.z, park.x, park.z) || [];
   drive.follow(path);
 }
 const ease = (cur, want, dt, rate = 5) => cur + (want - cur) * Math.min(1, dt * rate);

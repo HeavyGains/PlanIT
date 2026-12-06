@@ -775,8 +775,9 @@ function routeConduit(footprint, avoid = []) {
   return run;
 }
 // ---------- corridors: homes are joined to the dome by covered glass walkways ----------
-// Two spurs leave the dome along straight lines (one north, one west). Every home branches off a spur, or off
-// another home's corridor, with straight runs and square corners. The corridor is worked out while the player is
+// Spurs can leave the dome along straight lines from eight ports, spread round its north, west and east sides (never
+// toward the airlock or the landing pad). A spur is only built when a home needs it. Every home branches off a spur,
+// or joins any corridor already built (with a T-junction), with straight runs and square corners. The corridor is worked out while the player is
 // still choosing the spot, shown in the ghost, and a spot is refused if no tidy corridor can reach it.
 // Corridors are built tile by tile: each tile's piece knows which sides it opens onto, so corners, T-junctions and
 // crossings are single glass pieces with the right openings. Bots cannot drive through a corridor, so it may not pass
@@ -792,19 +793,30 @@ const sideOf = (a, b) => b.i > a.i ? 'E' : b.i < a.i ? 'W' : b.j > a.j ? 'S' : '
 const sideToward = (di, dj) => di > 0 ? 'E' : di < 0 ? 'W' : dj > 0 ? 'S' : 'N';
 const tkey = t => t.i + ',' + t.j;
 export const corridorTiles = new Map(); // tile key -> { tile, links: Map(side -> extra length past the tile edge), holder }
-const SPURS = [{ side: 'N', across: BASE.x + 3.5 }, { side: 'W', across: BASE.z + 4.5 }];
-const SPUR_MAX = 16, BRANCH_MAX = 30;
+// (The first two are the original spurs. Saves made before the other ports existed are loaded with only those two and
+// the old lengths, so their corridors come back exactly as they were built.)
+const ALL_SPURS = [
+  { side: 'N', across: BASE.x + 3.5 }, { side: 'W', across: BASE.z + 4.5 },
+  { side: 'N', across: BASE.x }, { side: 'N', across: BASE.x - 3.5 },
+  { side: 'W', across: BASE.z }, { side: 'W', across: BASE.z - 3.5 },
+  { side: 'E', across: BASE.z - 1 }, { side: 'E', across: BASE.z - 4.5 }, // (clear of the conduit junction box east of the dome)
+].map((sp, k) => ({ ...sp, k }));
+const RULES = { 1: { spurs: ALL_SPURS.slice(0, 2), spurMax: 16, branchMax: 30, stepOut: 8.6 }, 2: { spurs: ALL_SPURS, spurMax: 30, branchMax: 70, stepOut: 8.6 } };
+export const CORRIDOR_RULES = 2;
+let rules = RULES[CORRIDOR_RULES], rulesV = CORRIDOR_RULES;
+// (a saved home keeps the rules it was built under: v1 for homes from older saves)
+export function setCorridorRules(v) { rulesV = RULES[v] ? v : CORRIDOR_RULES; rules = RULES[rulesV]; }
 const corrUsable = t => !!t && (t.open || t.conduit) && !t.corridor && !t.reserved && !nearAirlock(t);
 // The tiles a spur would run along (built or not), starting just outside the dome, and how far its first piece reaches into the dome.
-function spurPlan(sp) {
+function spurPlan(sp, inFoot = null) {
   const [di, dj] = SIDES[sp.side], vertical = sp.side === 'N' || sp.side === 'S';
   let t = vertical ? tileAt(sp.across, BASE.z) : tileAt(BASE.x, sp.across);
   while (t && !(corrUsable(t) || corridorTiles.has(tkey(t)))) { // step out across the dome's own ground
-    if (Math.hypot(t.x - BASE.x, t.z - BASE.z) > 8.6) return { tiles: [], ext: 0 }; // something is built in the way
+    if (Math.hypot(t.x - BASE.x, t.z - BASE.z) > (sp.k < 2 ? rules.stepOut : DOME_R + 1.3)) return { tiles: [], ext: 0 }; // something is built in the way (a new port never steps over it)
     t = tileIJ(t.i + di, t.j + dj);
   }
   const tiles = [];
-  while (t && tiles.length < SPUR_MAX && (corrUsable(t) || corridorTiles.has(tkey(t)))) { tiles.push(t); t = tileIJ(t.i + di, t.j + dj); }
+  while (t && tiles.length < rules.spurMax && !(inFoot && inFoot.has(tkey(t))) && (corrUsable(t) || corridorTiles.has(tkey(t)))) { tiles.push(t); t = tileIJ(t.i + di, t.j + dj); }
   if (!tiles.length) return { tiles, ext: 0 };
   const off = Math.abs(vertical ? sp.across - BASE.x : sp.across - BASE.z);
   const inner = Math.abs(vertical ? tiles[0].z - BASE.z : tiles[0].x - BASE.x) - 0.5;
@@ -813,11 +825,22 @@ function spurPlan(sp) {
 // Work out a home's corridor: from its door (the side that gives the shortest one) to a spur or another corridor.
 // Returns { tiles: the new tiles, links, rot } or null. `links` maps tile key -> [[side, ext], ...] for every tile that
 // gains an opening, new ones and ones already built (a built one opens up when the new corridor is finished).
+// A small binary heap (the cheapest entry first), so long corridors are still worked out quickly while the ghost moves.
+class Heap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(v, p) { const a = this.a; a.push([v, p]); let i = a.length - 1; while (i > 0) { const u = (i - 1) >> 1; if (a[u][1] <= a[i][1]) break; [a[u], a[i]] = [a[i], a[u]]; i = u; } }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) { a[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < a.length && a[l][1] < a[m][1]) m = l; if (r < a.length && a[r][1] < a[m][1]) m = r; if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } }
+    return top;
+  }
+}
 function routeCorridor(type, tile, footprint, want = null) {
   const n = BUILDINGS[type].size;
   const inFoot = new Set(footprint.map(tkey));
   const targets = new Map(); // tile key -> { spur plan, index } for spur tiles, or { built: true }
-  const plans = SPURS.map(spurPlan);
+  const SPURS = rules.spurs, plans = SPURS.map(sp => spurPlan(sp, inFoot)); // (a spur stops at the new building: it never runs through it)
   plans.forEach(p => p.tiles.forEach((t, k) => { if (!inFoot.has(tkey(t))) targets.set(tkey(t), { plan: p, k }); }));
   for (const k of corridorTiles.keys()) if (!targets.has(k)) targets.set(k, { built: true });
   let best = null;
@@ -826,19 +849,20 @@ function routeCorridor(type, tile, footprint, want = null) {
     if (want != null && quarter(rot) !== want) continue; // the player chose which way its door faces
     const start = tileAt(c.x + si * (n / 2 + 0.5) + dz * Math.sin(rot), c.z + sj * (n / 2 + 0.5) + dz * Math.cos(rot));
     if (!start || !(corrUsable(start) || targets.has(tkey(start))) || inFoot.has(tkey(start))) continue;
-    const dist = new Map([[start, 0]]), came = new Map(), open = [start];
+    const dist = new Map([[start, 0]]), came = new Map(), open = new Heap();
+    open.push(start, 0);
     let end = null;
-    while (open.length) {
-      let bi = 0; for (let q = 1; q < open.length; q++) if (dist.get(open[q]) < dist.get(open[bi])) bi = q;
-      const cur = open.splice(bi, 1)[0];
+    while (open.size) {
+      const [cur, d0] = open.pop();
+      if (d0 > dist.get(cur)) continue; // (an old entry: a shorter way here was found since)
       if (targets.has(tkey(cur))) { end = cur; break; }
-      if (dist.get(cur) > BRANCH_MAX) continue;
+      if (dist.get(cur) > rules.branchMax) continue;
       for (const [di, dj] of DIR4) {
         const nb = tileIJ(cur.i + di, cur.j + dj);
         if (!nb || inFoot.has(tkey(nb)) || !(corrUsable(nb) || targets.has(tkey(nb)))) continue;
         const turn = came.has(cur) && sideOf(came.get(cur), cur) !== sideOf(cur, nb) ? 0.8 : 0; // straight runs look tidier
         const d = dist.get(cur) + 1 + turn;
-        if (d < (dist.get(nb) ?? Infinity)) { dist.set(nb, d); came.set(nb, cur); if (!open.includes(nb)) open.push(nb); }
+        if (d < (dist.get(nb) ?? Infinity)) { dist.set(nb, d); came.set(nb, cur); open.push(nb, d); }
       }
     }
     if (!end) continue;
@@ -1242,7 +1266,7 @@ export function checkPlace(type, tile, { dir = null, restoring = false, rot = nu
   if (b.corridor) {
     const corridor = routeCorridor(type, tile, footprint, want);
     if (!corridor && want != null && routeCorridor(type, tile, footprint)) return { ok: false, turn: want, why: `No corridor can reach the ${b.name}'s door on that side. Tap ⟳ Rotate to turn its door another way.` };
-    if (!corridor) return { ok: false, turn: want, why: `The ${b.name} needs a covered corridor to one of the dome's two corridor spurs (north and west), or to another building's corridor. None can reach from here: try closer to them, away from the airlock.` };
+    if (!corridor) return { ok: false, turn: want, why: `The ${b.name} needs a covered corridor to the dome (from its north, west or east side) or to a corridor already built, and none can reach from here. Try a spot a little closer, away from the airlock and the landing pad.` };
     if (boxesIn([...footprint, ...corridor.tiles])) return { ok: false, why: 'Its corridor would wall in some ground, so the bots could not get there. Try a spot nearby.' };
     return { ok: true, footprint, porch, run: [], corridor, source, turn: quarter(corridor.rot) };
   }
@@ -1287,6 +1311,7 @@ export function place(type, tile, { restoring = false, dir = null, rot = null } 
   site.corridorKeys = check.corridor ? check.corridor.tiles.map(tkey) : [];
   if (check.refinery) site.refinery = { dir: check.refinery.dir, layout: check.refinery, ghost: siteGhost(check.refinery) };
   site.rot = turn;
+  if (check.corridor) site.cr = rulesV;
   placed.push(site);
   return site;
 }
