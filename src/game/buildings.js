@@ -1249,7 +1249,10 @@ export function checkPlace(type, tile, { dir = null, restoring = false } = {}) {
 }
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
-export function place(type, tile, { restoring = false, dir = null } = {}) {
+// Can the player turn this building? Not yet the ones whose door the game itself works out: the Greenhouse (its porch),
+// the homes and the Canteen (their corridor) and the Fuel Refinery (its row). Turning those comes next.
+export const canTurn = type => { const b = BUILDINGS[type]; return !!b && !b.corridor && !b.porch && !b.refinery; };
+export function place(type, tile, { restoring = false, dir = null, rot = 0 } = {}) {
   const check = checkPlace(type, tile, { dir, restoring });
   if (!check.ok || (!restoring && !canAfford(type))) return null;
   if (!restoring) for (const [good, n] of Object.entries(BUILDINGS[type].cost)) addStock(good, -n);
@@ -1266,11 +1269,14 @@ export function place(type, tile, { restoring = false, dir = null } = {}) {
   const plan = planModel(type, c);
   if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.refinery) { group.rotation.y = ROW_YAW[check.refinery.dir]; plan.rotation.y = ROW_YAW[check.refinery.dir]; }
+  const turn = canTurn(type) ? ((rot | 0) % 4 + 4) % 4 : 0; // quarter turns, chosen by the player (its front, local +x, turns with it)
+  if (turn) { group.rotation.y = turn * Math.PI / 2; plan.rotation.y = turn * Math.PI / 2; }
   if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
   site.joinKeys = site.corrJoins ? site.corrJoins.map(([k]) => k) : []; // other corridor tiles this one opens into
   site.corridorKeys = check.corridor ? check.corridor.tiles.map(tkey) : [];
   if (check.refinery) site.refinery = { dir: check.refinery.dir, layout: check.refinery, ghost: siteGhost(check.refinery) };
+  site.rot = turn;
   placed.push(site);
   return site;
 }
@@ -1326,14 +1332,14 @@ export function reserveGround(list) {
 export function releaseGround() { while (reservedTiles.length) reservedTiles.pop().reserved = false; }
 
 // Put a saved building back (already paid for). If it was finished, it appears finished, conduit and all.
-export function restoreBuilding(type, tile, done, dir = null) {
+export function restoreBuilding(type, tile, done, dir = null, rot = 0) {
   if (type === 'radioTower') type = 'radioDish';
-  let site = place(type, tile, { restoring: true, dir: ROW[dir] ? dir : null });
+  let site = place(type, tile, { restoring: true, dir: ROW[dir] ? dir : null, rot });
   // older saves had a smaller greenhouse: if the new, bigger one does not fit where it stood, try a step to each side
   for (const [di, dj] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2], [-2, -1], [-1, -2], [-2, -2]]) {
     if (site || !['greenhouse', 'storage'].includes(type)) break; // (both grew bigger)
     const t = tileIJ(tile.i + di, tile.j + dj);
-    if (t) site = place(type, t, { restoring: true });
+    if (t) site = place(type, t, { restoring: true, rot });
   }
   if (!site) return null;
   if (done) {
