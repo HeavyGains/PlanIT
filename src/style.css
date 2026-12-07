@@ -431,6 +431,10 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #jobCard .melt .gauge { position: relative; display: block; height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 #jobCard .melt .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #3f9be0, #8fd8ff); transition: width 0.4s; }
 #jobCard .melt small { color: var(--ink-dim); font-size: 0.82rem; }
+#jobCard .melt .fill.h2 { background: linear-gradient(90deg, #c4583a, #ff9a7a); }
+#jobCard .o2 { margin: 0 0 10px; color: var(--ink-dim); font-size: 0.9rem; }
+#jobCard .o2 b { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 8px; background: rgba(63, 120, 196, 0.25); color: #9fc8ff; }
+#jobCard .o2.on b { background: rgba(63, 120, 196, 0.5); color: #d6e8ff; }
 #jobCard .sci { padding: 6px 10px; border-radius: 10px; background: rgba(79, 216, 255, 0.1); border: 1px solid rgba(143, 243, 255, 0.3); font-size: 0.84rem; line-height: 1.35; color: var(--ink); }
 
 /* the build bar: pops up beside the building being placed */
