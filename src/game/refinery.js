@@ -1,7 +1,9 @@
 // The Fuel Refinery at work. Part 1, the Ice Melter, takes ice from storage and melts it into meltwater, which waits
 // in its tank for the Electrolyzer (part 2). The Electrolyzer uses a lot of electricity to split each meltwater into
 // 2 hydrogen and 1 oxygen (each water molecule, H2O, has 2 hydrogen atoms and 1 oxygen atom). The hydrogen waits in a
-// small buffer for the Gas Chiller (part 3); the spare oxygen goes into the colony's air.
+// small buffer for the Gas Chiller (part 3). The oxygen fills its own, smaller tank first: a rocket engine burns a
+// little less oxygen than water gives (it runs "fuel-rich"), so once that tank is full the spare oxygen goes into the
+// colony's air.
 // A refinery part only works while it has power, and it pauses whenever the colony needs help (any health check red):
 // looking after the colonists always comes first. Nothing is ever lost while it waits.
 import { placed } from './buildings.js';
@@ -14,9 +16,10 @@ export const MELT_TANK = 40;     // meltwater the Ice Melter's tank holds
 
 export const SPLIT_TIME = 4;     // seconds to split one meltwater (keeps pace with the Ice Melter)
 export const H2_TANK = 60;       // hydrogen the Electrolyzer's buffer holds (for the Gas Chiller)
-export const O2_AIR = 0.6;       // air each split adds (about 2 colonists' breathing while it runs)
+export const O2_TANK = 24;       // oxygen its tank holds (a bit less than half the hydrogen: rockets run fuel-rich)
+export const O2_AIR = 0.6;       // air each split adds once the oxygen tank is full (about 2 colonists' breathing while it runs)
 
-export const refinery = { meltwater: 0, timer: 0, h2: 0, splitTimer: 0, loaded: false }; // loaded: a meltwater is in the cell being split
+export const refinery = { meltwater: 0, timer: 0, h2: 0, o2: 0, splitTimer: 0, loaded: false }; // loaded: a meltwater is in the cell being split
 
 const melter = () => placed.find(p => p.type === 'iceMelter' && p.state === 'done') || null;
 
@@ -79,18 +82,20 @@ function updateSplitter(dt) {
   const st = splitterStatus(p);
   p.splitting = st.running;
   if (!st.running) return; // a half-split meltwater just waits in the cell
-  life.extraAir = O2_AIR / SPLIT_TIME; // its spare oxygen tops up the air while it runs
+  if (refinery.o2 >= O2_TANK) life.extraAir = O2_AIR / SPLIT_TIME; // once its oxygen tank is full, the spare oxygen tops up the air
   if (!refinery.loaded) { refinery.meltwater -= 1; refinery.loaded = true; refinery.splitTimer = 0; }
   refinery.splitTimer += dt;
   if (refinery.splitTimer >= SPLIT_TIME) {
     refinery.h2 = Math.min(H2_TANK, refinery.h2 + 2); // 2 hydrogen for every 1 oxygen
+    refinery.o2 = Math.min(O2_TANK, refinery.o2 + 1);
     refinery.loaded = false; refinery.splitTimer = 0;
   }
 }
 
-export const refinerySnapshot = () => ({ meltwater: Math.min(MELT_TANK, refinery.meltwater + (refinery.loaded ? 1 : 0)), h2: refinery.h2 });
+export const refinerySnapshot = () => ({ meltwater: Math.min(MELT_TANK, refinery.meltwater + (refinery.loaded ? 1 : 0)), h2: refinery.h2, o2: refinery.o2 });
 export function restoreRefinery(data) {
   refinery.meltwater = data && Number.isFinite(data.meltwater) ? Math.max(0, Math.min(MELT_TANK, data.meltwater)) : 0;
   refinery.h2 = data && Number.isFinite(data.h2) ? Math.max(0, Math.min(H2_TANK, data.h2)) : 0;
+  refinery.o2 = data && Number.isFinite(data.o2) ? Math.max(0, Math.min(O2_TANK, data.o2)) : 0;
   refinery.timer = 0; refinery.splitTimer = 0; refinery.loaded = false;
 }

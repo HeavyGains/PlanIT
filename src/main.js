@@ -17,7 +17,7 @@ import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, can
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
 import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview, canTurn, canMove, checkMove, moveSite, undoMove, siteKey, slotTile, refineryParts, refinerySite } from './game/buildings.js';
-import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK, splitterStatus, SPLITTER_HELP, SPLIT_TIME, H2_TANK, O2_AIR } from './game/refinery.js';
+import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK, splitterStatus, SPLITTER_HELP, SPLIT_TIME, H2_TANK, O2_TANK, O2_AIR } from './game/refinery.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite, moveJob, returnToWork } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
@@ -826,8 +826,8 @@ function drawMelterCard() {
     ? (st.running ? `It splits 1 meltwater every ${SPLIT_TIME} seconds into 2 hydrogen and 1 oxygen, and uses ${POWER_USE.electrolyzer} power.` : SPLITTER_HELP[st.key] || '')
     : (st.running ? `It melts 1 ice from storage every ${MELT_TIME} seconds and uses ${POWER_USE.iceMelter} power.` : MELTER_HELP[st.key] || '');
   const tanks = split
-    ? `<div class="melt">${gauge(n, MELT_TANK, 'Meltwater in')}</div><div class="melt">${gauge(h, H2_TANK, 'Hydrogen (H₂) buffer', ' h2')}</div>
-       <p class="o2 ${st.running ? 'on' : ''}"><b>+O₂</b> ${st.running ? `Spare oxygen is topping up the air (+${(O2_AIR / SPLIT_TIME * 60).toFixed(0)} a minute).` : 'Spare oxygen tops up the air while it runs.'}</p>`
+    ? `<div class="melt">${gauge(n, MELT_TANK, 'Meltwater in')}</div><div class="melt">${gauge(h, H2_TANK, 'Hydrogen (H₂) buffer', ' h2')}</div><div class="melt">${gauge(Math.floor(refinery.o2), O2_TANK, 'Oxygen (O₂) tank', ' ox')}</div>
+       <p class="o2 ${st.running && refinery.o2 >= O2_TANK ? 'on' : ''}"><b>+O₂</b> ${refinery.o2 < O2_TANK ? 'Rockets burn a little less oxygen than water gives. Once the oxygen tank is full, the spare oxygen tops up the colony\'s air.' : st.running ? `The oxygen tank is full, so the spare oxygen is topping up the air (+${(O2_AIR / SPLIT_TIME * 60).toFixed(0)} a minute).` : 'The oxygen tank is full. The spare oxygen tops up the air while it runs.'}</p>`
     : `<div class="melt">${gauge(n, MELT_TANK, 'Meltwater')}</div>`;
   const html = `
     <div class="big" aria-hidden="true">${b.icon}</div>

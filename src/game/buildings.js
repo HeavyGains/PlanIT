@@ -75,7 +75,7 @@ export const BUILDINGS = {
     refinery: true, slot: 1, level: 2, limit: 1, buildTime: 16, // slot: its place in the Fuel Refinery row (0 is the Ice Melter)
     stages: ['pouring the pad and running the meltwater pipe over from the Ice Melter', 'setting up the cell stack and the two gas cylinders', 'connecting the gas pipes, the power cables and the gauges'],
     blurb: 'Fuel Refinery part 2. Electricity splits meltwater into hydrogen and oxygen. The hydrogen waits for the Gas Chiller, and spare oxygen tops up the air. It goes in its own spot next to the Ice Melter.',
-    fact: 'Electricity splits water (H2O) into hydrogen and oxygen. You get twice as much hydrogen gas as oxygen, because each water molecule has 2 hydrogen atoms and 1 oxygen atom.',
+    fact: 'Electricity can split water into the two gases it is made of. Water is H₂O: each tiny bit of it has 2 hydrogen atoms and 1 oxygen atom, so you always get twice as much hydrogen as oxygen! Hydrogen bubbles up at one metal plate and oxygen at the other. The Space Station makes the air its astronauts breathe this way.',
   },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
@@ -222,8 +222,8 @@ const capMat = new THREE.MeshStandardMaterial({ color: 0xc4583a, roughness: 0.5,
 const hopperMat = paintedMetal.clone(); hopperMat.color = new THREE.Color(0x7d8aa6); hopperMat.side = THREE.DoubleSide;
 // the Electrolyzer: dark cell plates with pale gasket edges, a white hydrogen cylinder with red bands and a pale blue
 // oxygen one, black and red power cables, and small name plates
-const cellMat = new THREE.MeshStandardMaterial({ color: 0x4a5266, roughness: 0.55, metalness: 0.5 });
-const cellEdgeMat = new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: 0.7, metalness: 0.1 });
+const cellMat = new THREE.MeshStandardMaterial({ color: 0xa9b1c2, roughness: 0.35, metalness: 0.75 });
+const gasketMat = new THREE.MeshStandardMaterial({ color: 0x2a2d38, roughness: 0.9, metalness: 0 });
 const h2Mat = jacketMat.clone(); h2Mat.color = new THREE.Color(0xf0f2f5);
 const o2Mat = jacketMat.clone(); o2Mat.color = new THREE.Color(0xb9d7f2);
 const o2Band = new THREE.MeshStandardMaterial({ color: 0x3f78c4, roughness: 0.5, metalness: 0.3 });
@@ -749,8 +749,13 @@ function buildModel(type) {
     const s1 = stage(SY - SH / 2);
     const y1 = SY - SH / 2;
     for (const x of [SX0, SX1]) put(s1, y1, new RoundedBoxGeometry(0.08, SH + 0.08, SH + 0.08, 2, 0.02), darkMetal, x, SY, SZ); // end plates
-    const cells = 13, pitch = (SX1 - SX0 - 0.08) / cells;
-    for (let k = 0; k < cells; k++) put(s1, y1, new THREE.BoxGeometry(pitch * 0.7, SH - 0.04, SH - 0.04), k % 2 ? cellMat : cellEdgeMat, SX0 + 0.04 + pitch * (k + 0.5), SY, SZ);
+    // metal cell plates, each with a dark rubber seal set a little in from its edges, so grooves run round the stack
+    const cells = 16, pitch = (SX1 - SX0 - 0.08) / cells;
+    for (let k = 0; k < cells; k++) {
+      const x = SX0 + 0.04 + pitch * k;
+      put(s1, y1, new THREE.BoxGeometry(pitch * 0.72, SH - 0.04, SH - 0.04), cellMat, x + pitch * 0.36, SY, SZ);
+      put(s1, y1, new THREE.BoxGeometry(pitch * 0.28, SH - 0.09, SH - 0.09), gasketMat, x + pitch * 0.86, SY, SZ);
+    }
     for (const [dy, dz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { // tie rods with nuts
       put(s1, y1, new THREE.CylinderGeometry(0.016, 0.016, SX1 - SX0 + 0.16, 8), metal, (SX0 + SX1) / 2, SY + dy * (SH / 2 + 0.01), SZ + dz * (SH / 2 + 0.01)).rotation.z = Math.PI / 2;
       for (const x of [SX0 - 0.065, SX1 + 0.065]) put(s1, y1, new THREE.CylinderGeometry(0.03, 0.03, 0.03, 6), darkMetal, x, SY + dy * (SH / 2 + 0.01), SZ + dz * (SH / 2 + 0.01)).rotation.z = Math.PI / 2;
@@ -797,9 +802,23 @@ function buildModel(type) {
     put(s2, 0.14, new THREE.CylinderGeometry(0.04, 0.04, 0.93 - hx0, 12), metal, (hx0 + 0.93) / 2, hy, H2.z).rotation.z = Math.PI / 2;
     put(s2, 0.14, new THREE.CylinderGeometry(0.085, 0.085, 0.035, 16), darkMetal, 0.885, hy, H2.z).rotation.z = Math.PI / 2;
     put(s2, 0.14, new THREE.CylinderGeometry(0.08, 0.08, 0.03, 16), capMat, 0.918, hy, H2.z).rotation.z = Math.PI / 2;
-    // name plates on the cylinders (on their +z faces, a hair off the curve)
+    // a sight glass on each cylinder, where bubbles rise while it runs: twice as fast in the hydrogen one (2 H₂ for every O₂)
+    for (const [c, speed] of [[H2, 0.9], [O2, 0.45]]) {
+      const dx = c === H2 ? 0.707 : -0.707, dz = -0.707, gr = c.r + 0.06, gx = c.x + dx * gr, gz = c.z + dz * gr;
+      const g0 = c.foot + c.r + 0.08, g1 = c.foot + c.r + c.body - 0.05;
+      put(s2, 0.14, new THREE.CylinderGeometry(0.028, 0.028, g1 - g0, 12), glassMat, gx, (g0 + g1) / 2, gz).castShadow = false;
+      for (const y of [g0, g1]) {
+        put(s2, 0.14, new THREE.CylinderGeometry(0.038, 0.038, 0.03, 12), metal, gx, y, gz);
+        bar(s2, 0.14, [gx, y, gz], [c.x + dx * (c.r - 0.01), y, c.z + dz * (c.r - 0.01)], 0.011, darkMetal);
+      }
+      for (let k = 0; k < 4; k++) {
+        const b = put(s2, 0.14, new THREE.SphereGeometry(0.01, 8, 6), bubbleMat, gx, g0, gz); b.castShadow = false; b.visible = false;
+        bubbles.push({ m: b, phase: k / 4, speed, y0: g0 + 0.025 - 0.14, h: g1 - g0 - 0.05 });
+      }
+    }
+    // name plates on the cylinders (on their +z faces, just off the curve, drawn on top of it so they never flicker)
     for (const [c, tex] of [[H2, h2Label], [O2, o2Label]]) {
-      const plate = put(s2, 0.14, new THREE.CylinderGeometry(c.r + 0.004, c.r + 0.004, 0.16, 24, 1, true, -0.55, 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, transparent: true }), c.x, c.foot + c.r + c.body / 2 + 0.05, c.z);
+      const plate = put(s2, 0.14, new THREE.CylinderGeometry(c.r + 0.006, c.r + 0.006, 0.16, 24, 1, true, -0.55, 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), c.x, c.foot + c.r + c.body / 2 + 0.05, c.z);
       plate.castShadow = false;
     }
     g.userData.stages = stages; g.userData.bubbles = bubbles; g.userData.status = lamp.material; g.userData.splitter = true;
@@ -1651,7 +1670,7 @@ export function updateBuildings(t, dt) {
     }
     if (u.splitter) { // the Electrolyzer: bubbles rise in the separator column and its light is on while it splits water
       u.status.emissiveIntensity = p.splitting ? 1.4 : 0;
-      for (const b of u.bubbles) { b.m.visible = !!p.splitting; if (p.splitting) { const f = (t * 0.7 + b.phase) % 1; b.m.position.y = 0.36 - 0.14 + f * 0.5; } }
+      for (const b of u.bubbles) { b.m.visible = !!p.splitting; if (p.splitting) { const f = (t * (b.speed || 0.7) + b.phase) % 1; b.m.position.y = b.h ? b.y0 + f * b.h : 0.36 - 0.14 + f * 0.5; } }
     }
     if (p.refinery && p.refinery.ghost) p.refinery.ghost.userData.slots.forEach((sg, k) => { if (sg) sg.visible = !placed.some(q => q.type === REFINERY[k].type); });
     if (u.hobs) u.hobs.visible = cooking;
