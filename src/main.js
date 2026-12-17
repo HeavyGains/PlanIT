@@ -16,8 +16,8 @@ import { base } from './world/colony.js';
 import { buddy, updateBuddy, scout, startScoutAt, startScoutRoute, canScout, canReach, buddyAt, SCAN_RANGE, MAX_STOPS, recallBuddy } from './world/buddy.js';
 import { hauler, haulers, work, sendHauler, sendHaulerRoute, sendHaulerSample, canHaul, freeHaulers, addHauler, haulerAt, haulerCanReach, updateHauler, MAX_STOPS as MAX_HAUL, MAX_HAULERS, outHaulers, recallHaulers } from './world/hauler.js';
 import { builder, crew, sendBuilder, updateBuilder, dropSite } from './world/builder.js';
-import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview, canTurn, canMove, checkMove, moveSite, undoMove, siteKey } from './game/buildings.js';
-import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK } from './game/refinery.js';
+import { mealsServed, mealBonus, canteenCook, MEAL, showCorridorPreview, corridorFor, BUILDINGS, canAfford, checkPlace, place, footprintCentre, placed, updateBuildings, showSourceRings, buildingAt, isBestFit, JOBS, cancelInfo, removeSite, showRefineryPreview, canTurn, canMove, checkMove, moveSite, undoMove, siteKey, slotTile } from './game/buildings.js';
+import { refinery, updateRefinery, melterStatus, MELTER_HELP, MELT_TIME, MELT_TANK, electrolyzerStatus, ELECTROLYZER_HELP, SPLIT_TIME, H2_TANK, O2_TANK } from './game/refinery.js';
 import { assign, assignedTo, hasJobs, jobLine, fitNote, jobSite, moveJob, returnToWork } from './game/jobs.js';
 import { updateWorkers, workerFigures } from './world/workers.js';
 import { MINERALS, clusterNear, clusterOnRay, sampled, addSample, journalPages, mineralsFound } from './game/journal.js';
@@ -177,7 +177,8 @@ const arrowGeo = new THREE.ShapeGeometry(arrowShape); arrowGeo.rotateX(-Math.PI 
 const arrow = new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
 arrow.visible = false; arrow.renderOrder = 10; island.add(arrow);
 // The building is centred on the tapped tile: this is the corner tile its footprint starts from.
-function anchorFor(type, t) { if (!t) return null; const off = Math.floor((BUILDINGS[type].size - 1) / 2); return grid.byKey.get((t.i - off) + ',' + (t.j - off)) || null; }
+function anchorFor(type, t) { if (BUILDINGS[type] && BUILDINGS[type].slot) return slotTile(type); if (!t) return null; // (a later refinery part always goes in its own spot)
+  const off = Math.floor((BUILDINGS[type].size - 1) / 2); return grid.byKey.get((t.i - off) + ',' + (t.j - off)) || null; }
 function showGhost(tile) {
   arrow.visible = false;
   if (!placing || !tile) { ghost.visible = false; showCorridorPreview(null); showRefineryPreview(null); return null; }
@@ -204,7 +205,7 @@ const CATS = [
   { key: 'life',    name: 'Life support',    icon: '💧', note: 'water, air and food', types: ['waterStation', 'airMaker', 'greenhouse'] },
   { key: 'power',   name: 'Power',           icon: '⚡', note: 'electricity',         types: ['solar', 'geothermal'] },
   { key: 'colony',  name: 'Colony',          icon: '🏠', note: 'homes, food, storage', types: ['habitat', 'canteen', 'storage'] },
-  { key: 'refinery', name: 'Fuel Refinery',  icon: '🚀', note: 'launch fuel parts',   types: ['iceMelter'] },
+  { key: 'refinery', name: 'Fuel Refinery',  icon: '🚀', note: 'launch fuel parts',   types: ['iceMelter', 'electrolyzer'] },
   { key: 'special', name: 'Special',         icon: '✨', note: 'crystal blueprints',  types: [] },
   { key: 'bots',    name: 'Bots',            icon: '🤖', note: 'helpers',             types: ['hauler'] },
 ];
@@ -243,6 +244,13 @@ function cardFor(type) {
       const where = { ice: 'an ice field', algae: 'an algae pool', crystal: 'golden glow crystals' };
       const parts = short.map(([good, n]) => `${n - stock[good]} more ${GOODS[good].label.toLowerCase()} (press Haul, then tap ${where[good]})`);
       say(`Not enough yet for the ${b.name}. You need ${parts.join(' and ')}.`, 10); return;
+    }
+    if (b.slot) { // a later refinery part: it goes straight to its own spot in the Fuel Refinery row
+      const pre = checkPlace(type, null);
+      if (!pre.ok && !pre.tile) { say(pre.why, 8); return; }
+      placing = type; buildMenu.hidden = true; syncBuild();
+      placeAt(slotTile(type));
+      return;
     }
     placing = type; buildMenu.hidden = true; syncBuild(); showSourceRings(type);
     say(b.source ? `Place the ${b.name} inside one of the glowing rings. Blue means it fits.`
@@ -399,6 +407,7 @@ function placeAt(t) { // a tap or click on the snow while placing picks the spot
   siteCheck = showGhost(picked);
   syncSiteBar(); siteBar.hidden = false; placeSiteBar();
   if (siteCheck && !siteCheck.ok) say(siteCheck.why, 6);
+  else if (BUILDINGS[placing].slot) say(`The ${BUILDINGS[placing].name} goes in spot ${BUILDINGS[placing].slot + 1} of the Fuel Refinery row (the blue outline), with a pipe from the Ice Melter. Tap ✓ Build here.`, 9);
   else say(BUILDINGS[placing].refinery ? 'Tap ⟳ Rotate to choose which way the Fuel Refinery row runs (the arrow), then ✓ Build here.' : 'Tap ⟳ Rotate to turn it (the arrow shows where its door faces), then ✓ Build here.', 6);
 }
 function syncSiteBar() {
@@ -410,7 +419,7 @@ function syncSiteBar() {
 }
 function turnBuilding() {
   if (!placing) return;
-  if (!canTurn(placing)) { say(`The ${BUILDINGS[placing].name} cannot be turned yet: the game picks its door for now.`, 5); return; }
+  if (!canTurn(placing)) { say(BUILDINGS[placing].slot ? `The ${BUILDINGS[placing].name} faces along the Fuel Refinery row, so its pipes line up with the other parts.` : `The ${BUILDINGS[placing].name} cannot be turned yet: the game picks its door for now.`, 5); return; }
   turn = ((turn ?? shownTurn) + 1) % 4;
   if (picked) { siteCheck = showGhost(picked); syncSiteBar(); } else if (grid.hover) showGhost(anchorFor(placing, grid.hover));
 }
@@ -552,7 +561,7 @@ let missionClock = 0;
 function updateMissions(dt) {
   missionClock += dt; if (missionClock < 0.5) return; missionClock = 0;
   checkMissions(); drawMissions(); checkArrivals(); checkGoal(); healthNews(); syncBuild();
-  if (melterOpen && !jobCard.hidden) drawMelterCard();
+  if (partOpen && !jobCard.hidden) drawPartCard();
   if (!goalCard.hidden) drawGoalCard();
 }
 
@@ -731,7 +740,7 @@ function openBuilding(tile) {
   cardSite = site.state === 'done' ? site : null;
   if (site.state !== 'done') { if (site.state === 'laying') say(`The ${b.name} is nearly finished: the builder bot is laying its ${b.corridor ? 'corridor' : 'conduit'}.`, 5); else showCancelCard(site); return true; }
   if (site.type === 'radioDish') { showDishCard(site); return true; }
-  if (site.type === 'iceMelter') { showMelterCard(); return true; }
+  if (site.type === 'iceMelter' || site.type === 'electrolyzer') { showPartCard(site.type); return true; }
   if (site.type === 'canteen') say(canteenNews(), 9); // what the kitchen is doing, and then the cook's job card
   if (!hasJobs(site.type)) { showPlainCard(site); return true; }
   showJobCard(site);
@@ -796,28 +805,38 @@ function showJobCard(site) {
   jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') jobCard.hidden = true; });
-// ---------- the Ice Melter: Fuel Refinery part 1 ----------
-// Its card says what it is doing and why it is paused, and shows the meltwater tank. It updates while it is open.
-let melterOpen = false, melterHtml = '';
-function drawMelterCard() {
-  const st = melterStatus(), b = BUILDINGS.iceMelter, n = Math.floor(refinery.meltwater);
-  const help = st.running ? `It melts 1 ice from storage every ${MELT_TIME} seconds and uses ${POWER_USE.iceMelter} power.` : MELTER_HELP[st.key] || '';
+// ---------- the Fuel Refinery parts: the Ice Melter (part 1) and the Electrolyzer (part 2) ----------
+// Each one's card says what it is doing and why it is paused, and shows its tanks. It updates while it is open.
+let partOpen = null, partHtml = '';
+const gauge = (n, of, label, cls = '') => `<span class="gauge" aria-hidden="true"><span class="fill${cls}" style="width:${Math.round(Math.min(1, n / of) * 100)}%"></span></span><small>${label} ${n} / ${of}</small>`;
+function drawPartCard() {
+  const type = partOpen, b = BUILDINGS[type], melt = Math.floor(refinery.meltwater);
+  let st, help, tanks, part, foot;
+  if (type === 'iceMelter') {
+    st = melterStatus(); part = 1; foot = MOVE_BTN;
+    help = st.running ? `It melts 1 ice from storage every ${MELT_TIME} seconds and uses ${POWER_USE.iceMelter} power.` : MELTER_HELP[st.key] || '';
+    tanks = gauge(melt, MELT_TANK, 'Meltwater');
+  } else {
+    st = electrolyzerStatus(); part = 2; foot = '';
+    help = st.running ? `Every ${SPLIT_TIME} seconds it splits 1 meltwater into 2 hydrogen and 1 oxygen, using ${POWER_USE.electrolyzer} power.${refinery.o2 >= O2_TANK ? ' The oxygen tank is full, so the spare oxygen goes into the colony\'s air.' : ''}` : ELECTROLYZER_HELP[st.key] || '';
+    tanks = `${gauge(melt, MELT_TANK, 'Meltwater from the Ice Melter')}${gauge(Math.floor(refinery.h2), H2_TANK, 'Hydrogen (H₂)', ' h2')}${gauge(Math.floor(refinery.o2), O2_TANK, 'Oxygen (O₂)', ' o2')}`;
+  }
   const html = `
     <div class="big" aria-hidden="true">${b.icon}</div>
     <h2>${b.name}</h2>
-    <p class="sub">Fuel Refinery · part 1 of 5</p>
+    <p class="sub">Fuel Refinery · part ${part} of 5</p>
     <p class="status ${st.running ? 'on' : 'off'}"><i aria-hidden="true"></i>${st.text}</p>
     <p>${help}</p>
-    <div class="melt"><span class="gauge" aria-hidden="true"><span class="fill" style="width:${Math.round(n / MELT_TANK * 100)}%"></span></span><small>Meltwater ${n} / ${MELT_TANK}</small></div>
+    <div class="melt">${tanks}</div>
     <p class="sci"><span aria-hidden="true">🔬</span> ${b.fact}</p>
-    <div class="row">${MOVE_BTN}<button type="button" data-act="close">Close</button></div>`;
-  if (html === melterHtml && !jobCard.hidden) return;
-  melterHtml = html; jobCard.innerHTML = html; jobCard.classList.add('melter');
+    <div class="row">${foot}<button type="button" data-act="close">Close</button></div>`;
+  if (html === partHtml && !jobCard.hidden) return;
+  partHtml = html; jobCard.innerHTML = html; jobCard.classList.add('melter');
   jobCard.querySelector('[data-act="close"]').onclick = () => { jobCard.hidden = true; };
 }
-function showMelterCard() { melterOpen = true; melterHtml = ''; drawMelterCard(); jobCard.hidden = false; }
-// (the job card is shared: once something else is drawn in it, or it is closed, the Ice Melter stops redrawing it)
-new MutationObserver(() => { if (jobCard.hidden || !jobCard.querySelector('.melt')) { melterOpen = false; jobCard.classList.remove('melter'); } }).observe(jobCard, { attributes: true, attributeFilter: ['hidden'], childList: true });
+function showPartCard(type) { partOpen = type; partHtml = ''; drawPartCard(); jobCard.hidden = false; }
+// (the job card is shared: once something else is drawn in it, or it is closed, the refinery part stops redrawing it)
+new MutationObserver(() => { if (jobCard.hidden || !jobCard.querySelector('.melt')) { partOpen = null; jobCard.classList.remove('melter'); } }).observe(jobCard, { attributes: true, attributeFilter: ['hidden'], childList: true });
 // ---------- the Radio Dish: the player calls a shuttle, and a new colonist arrives ----------
 // The dome has room for 6 colonists, and every finished Habitat Pod makes room for 2 more.
 const room = beds; // beds in the dome plus every finished home
@@ -941,7 +960,7 @@ function movedIn(site) { // a moved building is finished at its new spot
   syncBuild(); saveGame();
 }
 crew.onStage = (site, k) => { if (site.from) return; const b = BUILDINGS[site.type]; say(`${b.name}, step ${k + 1} of ${b.stages.length}: ${b.stages[k]}.`, 6); };
-crew.onDone = site => site.from ? movedIn(site) : site.type === 'iceMelter' ? say(`The Ice Melter is running! It turns ice from storage into meltwater for the Fuel Refinery. ${BUILDINGS.iceMelter.fact} Tap it to see how it is doing.`, 14) : site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
+crew.onDone = site => site.from ? movedIn(site) : site.type === 'electrolyzer' ? say(`The Electrolyzer is running! It splits meltwater into hydrogen and oxygen for the rocket fuel. ${BUILDINGS.electrolyzer.fact} Tap it to watch its tanks fill.`, 16) : site.type === 'iceMelter' ? say(`The Ice Melter is running! It turns ice from storage into meltwater for the Fuel Refinery. ${BUILDINGS.iceMelter.fact} Tap it to see how it is doing.`, 14) : site.type === 'canteen' ? say(`Canteen is open! ${BUILDINGS.canteen.fact} ${canteenNews()}`, 14) : site.type === 'storage' ? (Object.keys(GOODS).forEach(showCount), say(`Storage Depot is running! The store now holds ${Object.keys(GOODS).map(g => capacity(g) + ' ' + GOODS[g].label.toLowerCase()).join(', ')}. ${BUILDINGS.storage.fact}`, 12)) : say(`${BUILDINGS[site.type].name} is running! ${BUILDINGS[site.type].fact}${hasJobs(site.type) ? ' Tap it to give a colonist a job there.' : ''}`, 12);
 
 // Scouting: press Scout, then tap up to 3 places on the snow. The buddy visits and scans each one in turn.
 // Tap a chosen place again to take it off the list. Press Go! (or pick a third place) to send it.

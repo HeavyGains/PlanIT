@@ -430,6 +430,9 @@ body { background: var(--space); color: var(--ink); font-family: var(--font-body
 #jobCard .melt { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
 #jobCard .melt .gauge { position: relative; display: block; height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 #jobCard .melt .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #3f9be0, #8fd8ff); transition: width 0.4s; }
+#jobCard .melt .fill.h2 { background: linear-gradient(90deg, #c23a30, #ff8f7a); }
+#jobCard .melt .fill.o2 { background: linear-gradient(90deg, #3a6cc8, #9fc4ff); }
+#jobCard .melt small + .gauge { margin-top: 4px; }
 #jobCard .melt small { color: var(--ink-dim); font-size: 0.82rem; }
 #jobCard .sci { padding: 6px 10px; border-radius: 10px; background: rgba(79, 216, 255, 0.1); border: 1px solid rgba(143, 243, 255, 0.3); font-size: 0.84rem; line-height: 1.35; color: var(--ink); }
 

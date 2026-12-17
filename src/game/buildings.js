@@ -70,6 +70,13 @@ export const BUILDINGS = {
     blurb: 'Fuel Refinery part 1. It warms ice from storage into meltwater for the refinery. Placing it picks the site for all 5 refinery parts.',
     fact: 'Melting ice takes a lot of energy: 334 joules per gram, just to change ice at 0 C into water at 0 C.',
   },
+  electrolyzer: {
+    name: 'Electrolyzer', icon: '⚡', cost: { ice: 16, algae: 2, crystal: 1 }, size: 2, pipe: 0xc9a6ff, source: null,
+    refinery: true, slot: 1, level: 2, limit: 1, buildTime: 16,
+    stages: ['setting up the skid and the power cabinet', 'stacking the cell plates and tightening the tie rods', 'raising the gas separators and piping it to the Ice Melter'],
+    blurb: 'Fuel Refinery part 2. It uses electricity to split meltwater into hydrogen and oxygen. It goes in its own spot in the refinery row, piped to the Ice Melter.',
+    fact: 'Electricity can split water into the two gases it is made of. Water is H₂O: each tiny bit of it has 2 hydrogen atoms and 1 oxygen atom, so you always get twice as much hydrogen as oxygen! Hydrogen bubbles up at one metal plate and oxygen at the other. The Space Station makes the air its astronauts breathe this way.',
+  },
   // ---- special buildings: each one is unlocked by sampling one of the special crystals, and goes up in stages ----
   radioDish: {
     name: 'Radio Dish', icon: '📡', cost: { ice: 16, crystal: 1 }, size: 3, pipe: 0xff7fb0, source: null,
@@ -213,6 +220,31 @@ const iceChunkMat = new THREE.MeshStandardMaterial({ color: 0xd4efff, roughness:
 const copperMat = new THREE.MeshStandardMaterial({ color: 0xb8734a, roughness: 0.35, metalness: 0.8 });
 const capMat = new THREE.MeshStandardMaterial({ color: 0xc4583a, roughness: 0.5, metalness: 0.3 });
 const hopperMat = paintedMetal.clone(); hopperMat.color = new THREE.Color(0x7d8aa6); hopperMat.side = THREE.DoubleSide;
+// the Electrolyzer: a cabinet with louvred vents, red and blue colour bands, sign plates, plates and seals for the cell stack
+const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x8b9ab8, roughness: 0.5, metalness: 0.3, map: canvasTexture(128, 128, (c, w, h, rnd) => {
+  c.fillStyle = '#dfe4ee'; c.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) { const v = 170 + rnd() * 80; c.fillStyle = `rgba(${v},${v},${v + 10},${0.05 + rnd() * 0.07})`; c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 2); }
+  for (let y = 70; y < 112; y += 7) { c.fillStyle = 'rgba(40,46,66,0.6)'; c.fillRect(22, y, 84, 3); c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(22, y + 3, 84, 1); } // louvres
+  c.fillStyle = 'rgba(45,52,70,0.5)'; c.fillRect(63, 0, 2, 60); // the door seam
+}) });
+const signMat = (text, bg, fg) => {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 76;
+  const c = cv.getContext('2d');
+  c.fillStyle = bg; c.fillRect(0, 0, 128, 76); c.strokeStyle = fg; c.lineWidth = 5; c.strokeRect(5, 5, 118, 66);
+  c.fillStyle = fg; c.font = 'bold 44px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 64, 40);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 });
+};
+const h2Sign = signMat('H₂', '#f3f1ea', '#b8322a'), o2Sign = signMat('O₂', '#f3f1ea', '#2a5fb8'), dcSign = signMat('⚡ DC', '#1a2140', '#ffd36a');
+const h2Band = new THREE.MeshStandardMaterial({ color: 0xc23a30, roughness: 0.5, metalness: 0.2 });
+const o2Band = new THREE.MeshStandardMaterial({ color: 0x3a6cc8, roughness: 0.5, metalness: 0.2 });
+const waterBand = new THREE.MeshStandardMaterial({ color: 0x3f9be0, roughness: 0.5, metalness: 0.2 });
+const cellMat = new THREE.MeshStandardMaterial({ color: 0xa9b1c2, roughness: 0.35, metalness: 0.75 });
+const gasketMat = new THREE.MeshStandardMaterial({ color: 0x2a2d38, roughness: 0.9, metalness: 0 });
+const endPlateMat = paintedMetal.clone(); endPlateMat.color = new THREE.Color(0x4f78c0);
+const cableMat = new THREE.MeshStandardMaterial({ color: 0x22252e, roughness: 0.7, metalness: 0.1 });
+const sightGlass = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false });
+const bubbleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xbfe6ff, emissiveIntensity: 0.6, roughness: 0.1 });
 const spinners = []; // parts that turn once a building is running: { mesh, speed, owner }
 function buildModel(type) {
   const g = new THREE.Group();
@@ -672,7 +704,8 @@ function buildModel(type) {
     for (const [y, z, r, x0] of [[0.5, TZ, 0.06, TX + TR - 0.02], [1.16, TZ - 0.26, 0.045, TX + Math.sqrt(TR * TR - 0.26 * 0.26) - 0.02]]) {
       put(s2, 0.14, new THREE.CylinderGeometry(r, r, 0.93 - x0, 14), metal, (x0 + 0.93) / 2, y, z).rotation.z = Math.PI / 2;
       put(s2, 0.14, new THREE.CylinderGeometry(r + 0.05, r + 0.05, 0.035, 18), darkMetal, 0.885, y, z).rotation.z = Math.PI / 2;
-      put(s2, 0.14, new THREE.CylinderGeometry(r + 0.045, r + 0.045, 0.03, 18), capMat, 0.918, y, z).rotation.z = Math.PI / 2;
+      const cap = put(s2, 0.14, new THREE.CylinderGeometry(r + 0.045, r + 0.045, 0.03, 18), capMat, 0.918, y, z); cap.rotation.z = Math.PI / 2;
+      if (y === 0.5) g.userData.outletCap = cap; // (taken off once the Electrolyzer's pipe is bolted on here)
     }
     put(s2, 0.14, new THREE.SphereGeometry(0.085, 14, 10), darkMetal, 0.7, 0.5, TZ);                                // the valve
     put(s2, 0.14, new THREE.CylinderGeometry(0.018, 0.018, 0.16, 8), metal, 0.7, 0.62, TZ);
@@ -698,6 +731,103 @@ function buildModel(type) {
     sgeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); sgeo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
     const puff = new THREE.Points(sgeo, animated.steam); puff.frustumCulled = false; puff.visible = false; g.add(puff);
     g.userData.stages = stages; g.userData.steam = puff; g.userData.heater = heaterMat; g.userData.melt = melt; g.userData.status = lamp.material;
+  } else if (type === 'electrolyzer') {
+    // Fuel Refinery part 2. A DC power cabinet; the cell stack (a "filter press": thin metal plates squeezed between two
+    // thick end plates by four tie rods); and two gas separators, a big one for hydrogen and a small one for oxygen,
+    // with sight glasses where the bubbles show. Meltwater comes in on a pipe from the Ice Melter, 3 m back along the
+    // row (local -x); the hydrogen and oxygen outlets wait with blanking caps on the +x side for the Gas Chiller.
+    // Built in three stages.
+    const stages = [];
+    const stage = y0 => { const sg = new THREE.Group(); sg.position.y = y0; g.add(sg); stages.push(sg); return sg; };
+    const put = (sg, y0, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y - y0, z); m.castShadow = true; m.receiveShadow = true; sg.add(m); return m; };
+    const bar = (sg, y0, a, b, r, mat) => { const m = strut(new THREE.Vector3(a[0], a[1] - y0, a[2]), new THREE.Vector3(b[0], b[1] - y0, b[2]), r, mat); sg.add(m); return m; };
+    // a pipe or cable along straight runs, with a round fitting at every corner (so no gaps show at the bends)
+    const run = (sg, y0, pts, r, mat) => {
+      for (let k = 1; k < pts.length; k++) bar(sg, y0, pts[k - 1], pts[k], r, mat);
+      for (let k = 1; k < pts.length - 1; k++) put(sg, y0, new THREE.SphereGeometry(r * 1.3, 12, 8), mat, ...pts[k]);
+    };
+    const flangeX = (sg, y0, x, y, z, r, mat = darkMetal, w = 0.03) => put(sg, y0, new THREE.CylinderGeometry(r, r, w, 18), mat, x, y, z).rotation.z = Math.PI / 2;
+    const SX0 = -0.5, SX1 = 0.2, SY = 0.52, PL = 0.5;  // the cell stack: from x SX0 to SX1, centred at height SY, plates PL square
+    const H = { x: 0.55, z: -0.42, r: 0.2, top: 1.3 }, O = { x: 0.55, z: 0.45, r: 0.15, top: 1.02 }; // the two separators
+    // ---- stage 1: the skid, and the DC power cabinet (electrolysis needs direct current, like a battery gives) ----
+    const s0 = stage(0.14);
+    for (const z of [-0.3, 0.3]) put(s0, 0.14, new THREE.BoxGeometry(0.95, 0.05, 0.08), darkMetal, -0.175, 0.165, z);  // skid rails under the stack
+    put(s0, 0.14, new RoundedBoxGeometry(0.5, 0.8, 0.34, 2, 0.04), cabinetMat, -0.55, 0.54, -0.62);
+    put(s0, 0.14, new THREE.BoxGeometry(0.52, 0.03, 0.36), darkMetal, -0.55, 0.955, -0.62);                          // its lid
+    put(s0, 0.14, new THREE.BoxGeometry(0.3, 0.16, 0.012), [darkMetal, darkMetal, darkMetal, darkMetal, dcSign, darkMetal], -0.55, 0.72, -0.798).rotation.y = Math.PI;       // "DC" panel, on its outer side
+    const lamp = put(s0, 0.14, new THREE.SphereGeometry(0.025, 10, 8), new THREE.MeshStandardMaterial({ color: 0x5a6a5a, emissive: 0x7dffb0, emissiveIntensity: 0 }), -0.42, 0.56, -0.8);
+    // ---- stage 2: the cell stack ----
+    const s1 = stage(0.14);
+    for (const x of [SX0 - 0.04, SX1 + 0.04]) put(s1, 0.14, new THREE.BoxGeometry(0.1, SY - 0.31 - 0.14, 0.52), darkMetal, x, (0.14 + SY - 0.31) / 2, 0); // saddle feet
+    const CELLS = 16, step = (SX1 - SX0) / CELLS;
+    for (let k = 0; k < CELLS; k++) {
+      const x = SX0 + k * step;
+      put(s1, 0.14, new THREE.BoxGeometry(step * 0.72, PL, PL), cellMat, x + step * 0.36, SY, 0);                  // a cell plate
+      put(s1, 0.14, new THREE.BoxGeometry(step * 0.28, PL - 0.04, PL - 0.04), gasketMat, x + step * 0.86, SY, 0);  // its rubber seal
+    }
+    for (const x of [SX0 - 0.04, SX1 + 0.04]) put(s1, 0.14, new THREE.BoxGeometry(0.08, 0.62, 0.62), endPlateMat, x, SY, 0); // the end plates
+    for (const [y, z] of [[0.275, 0.275], [0.275, -0.275], [-0.275, 0.275], [-0.275, -0.275]]) {                    // tie rods and their nuts
+      bar(s1, 0.14, [SX0 - 0.13, SY + y, z], [SX1 + 0.13, SY + y, z], 0.016, metal);
+      for (const x of [SX0 - 0.095, SX1 + 0.095]) put(s1, 0.14, new THREE.CylinderGeometry(0.032, 0.032, 0.03, 6), darkMetal, x, SY + y, z).rotation.z = Math.PI / 2;
+    }
+    // the power cables from the cabinet to each end of the stack: red is +, black is −
+    run(s1, 0.14, [[-0.4, 0.97, -0.55], [-0.4, 1.1, -0.55], [-0.4, 1.1, -0.2], [SX1 + 0.04, 1.1, -0.2], [SX1 + 0.04, SY + 0.31, -0.2]], 0.02, capMat);
+    run(s1, 0.14, [[-0.6, 0.97, -0.55], [-0.6, 1.0, -0.55], [-0.6, 1.0, -0.2], [SX0 - 0.04, 1.0, -0.2], [SX0 - 0.04, SY + 0.31, -0.2]], 0.02, cableMat);
+    // ---- stage 3: the separators, the gas pipes, the meltwater pipe from the Ice Melter, and the outlets ----
+    const s2 = stage(0.14);
+    const bubbles = [];
+    for (const [v, band, label, face, by] of [[H, h2Band, h2Sign, -1, H.top - 0.16], [O, o2Band, o2Sign, 1, 0.75]]) {
+      const h = v.top - 0.22;
+      put(s2, 0.14, new THREE.CylinderGeometry(v.r + 0.03, v.r + 0.04, 0.08, 24), darkMetal, v.x, 0.18, v.z);    // skirt
+      put(s2, 0.14, new THREE.CylinderGeometry(v.r, v.r, h, 28), jacketMat, v.x, 0.22 + h / 2, v.z);
+      put(s2, 0.14, new THREE.SphereGeometry(v.r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), jacketMat, v.x, v.top, v.z).scale.y = 0.45;
+      put(s2, 0.14, new THREE.CylinderGeometry(v.r + 0.01, v.r + 0.01, 0.09, 28), band, v.x, by, v.z); // colour band: red hydrogen, blue oxygen
+      const tag = put(s2, 0.14, new THREE.BoxGeometry(0.2, 0.12, 0.014), [darkMetal, darkMetal, darkMetal, darkMetal, label, label], v.x - 0.03, 0.5, v.z + face * (v.r + 0.035));
+      bar(s2, 0.14, [v.x - 0.03, 0.5, v.z + face * (v.r - 0.01)], [v.x - 0.03, 0.5, v.z + face * (v.r + 0.03)], 0.012, darkMetal); // its bracket
+      if (face < 0) tag.rotation.y = Math.PI;
+      // the vent on top, with a rain cap
+      const vy = v.top + v.r * 0.45;
+      put(s2, 0.14, new THREE.CylinderGeometry(0.03, 0.035, 1.62 - vy + 0.03, 10), metal, v.x, (1.62 + vy - 0.03) / 2, v.z);
+      put(s2, 0.14, new THREE.CylinderGeometry(0.06, 0.045, 0.035, 12), darkMetal, v.x, 1.66, v.z);
+      for (const [dx, dz] of [[-0.04, 0], [0.04, 0], [0, 0.04], [0, -0.04]]) put(s2, 0.14, new THREE.BoxGeometry(0.01, 0.04, 0.01), metal, v.x + dx, 1.63, v.z + dz);
+      // the sight glass, on the side away from the stack (+x and outward), with bubbles that rise while it runs
+      const a = Math.atan2(1, face * 1.2), gx = v.x + Math.sin(a) * (v.r + 0.06), gz = v.z + Math.cos(a) * (v.r + 0.06);
+      const g0 = 0.42, g1 = Math.min(0.95, v.top - 0.25);
+      put(s2, 0.14, new THREE.CylinderGeometry(0.03, 0.03, g1 - g0, 12), sightGlass, gx, (g0 + g1) / 2, gz).castShadow = false;
+      for (const y of [g0, g1]) {
+        put(s2, 0.14, new THREE.CylinderGeometry(0.04, 0.04, 0.035, 12), metal, gx, y, gz);
+        bar(s2, 0.14, [gx, y, gz], [v.x + Math.sin(a) * (v.r - 0.01), y, v.z + Math.cos(a) * (v.r - 0.01)], 0.012, darkMetal);
+      }
+      for (let k = 0; k < 5; k++) {
+        const b = put(s2, 0.14, new THREE.SphereGeometry(0.011, 8, 6), bubbleMat, gx, g0, gz); b.castShadow = false;
+        bubbles.push({ mesh: b, y0: g0 + 0.03 - 0.14, h: g1 - g0 - 0.06, phase: k / 5, speed: face < 0 ? 0.7 : 0.45 }); // twice as much hydrogen: faster bubbles
+      }
+    }
+    // gas from the top of the stack to each separator
+    run(s2, 0.14, [[SX1 + 0.04, SY + 0.31, -0.05], [SX1 + 0.04, 1.0, -0.05], [H.x, 1.0, -0.05], [H.x, 1.0, H.z + H.r - 0.03]], 0.035, metal);
+    run(s2, 0.14, [[SX1 + 0.04, SY + 0.31, 0.15], [SX1 + 0.04, 0.92, 0.15], [O.x, 0.92, 0.15], [O.x, 0.92, O.z - O.r + 0.03]], 0.03, metal);
+    // the outlets for the Gas Chiller: a flange and a red blanking cap on each
+    for (const [v, y, r] of [[H, 0.75, 0.045], [O, 0.6, 0.04]]) {
+      const x0 = v.x + v.r - 0.02;
+      bar(s2, 0.14, [x0, y, v.z], [0.885, y, v.z], r, metal);
+      flangeX(s2, 0.14, 0.885, y, v.z, r + 0.05, darkMetal, 0.035);
+      flangeX(s2, 0.14, 0.918, y, v.z, r + 0.045, capMat);
+    }
+    // the meltwater pipe: bolted to the Ice Melter's outlet flange (3 m back along the row, at its local x 0.903),
+    // across the gap on a pipe stand, through a hand valve and into the end plate. Nobody drives through the gap.
+    const IX = 0.903 - 3 * TILE, WY = 0.5, WZ = 0.1;
+    flangeX(s2, 0.14, IX + 0.009, WY, WZ, 0.11, darkMetal, 0.018);
+    bar(s2, 0.14, [IX + 0.018, WY, WZ], [SX0 - 0.095, WY, WZ], 0.06, metal);
+    flangeX(s2, 0.14, SX0 - 0.095, WY, WZ, 0.1, darkMetal, 0.03);
+    for (const x of [IX + 0.35, -0.95 - 0.1]) put(s2, 0.14, new THREE.CylinderGeometry(0.068, 0.068, 0.05, 14), waterBand, x, WY, WZ).rotation.z = Math.PI / 2; // blue water-line bands
+    put(s2, 0.14, new THREE.SphereGeometry(0.085, 14, 10), darkMetal, -0.78, WY, WZ);                                // the valve
+    put(s2, 0.14, new THREE.CylinderGeometry(0.018, 0.018, 0.16, 8), metal, -0.78, WY + 0.12, WZ);
+    put(s2, 0.14, new THREE.TorusGeometry(0.08, 0.014, 6, 18), capMat, -0.78, WY + 0.2, WZ).rotation.x = Math.PI / 2;
+    const SXs = -1.5;                                                                                                 // the pipe stand in the gap
+    put(s2, 0.14, new THREE.BoxGeometry(0.22, 0.02, 0.22), darkMetal, SXs, 0.01, WZ);
+    bar(s2, 0.14, [SXs, 0.02, WZ], [SXs, WY - 0.08, WZ], 0.025, darkMetal);
+    put(s2, 0.14, new THREE.BoxGeometry(0.08, 0.03, 0.16), darkMetal, SXs, WY - 0.075, WZ);
+    g.userData.stages = stages; g.userData.status = lamp.material; g.userData.bubbles = bubbles;
   } else {
     add(new THREE.CylinderGeometry(0.2, 0.62, 0.7, 16, 1, true), paintedMetal, -0.35, 1.3, -0.3).material.side = THREE.DoubleSide; // ice hopper
     add(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 16), metal, -0.35, 0.58, -0.3);                                   // melter
@@ -1243,12 +1373,43 @@ export function porchAt(type, tile, rot = 0) {
 }
 export function footprintCentre(type, tile) { const n = BUILDINGS[type].size * TILE; return { x: tile.i * TILE + n / 2, z: tile.j * TILE + n / 2 }; }
 
+// The later refinery parts (the Electrolyzer, ...) each go in their own spot in the row the Ice Melter picked, joined
+// to the part before by a pipe across the 1-tile gap. Nobody drives through that gap once the pipe is there.
+function gapTiles(L, k) {
+  const a = L.slots[k - 1], b = L.slots[k], tiles = [];
+  for (let j = Math.min(a.j, b.j); j <= Math.max(a.j, b.j) + 1; j++) for (let i = Math.min(a.i, b.i); i <= Math.max(a.i, b.i) + 1; i++) {
+    const inA = i >= a.i && i <= a.i + 1 && j >= a.j && j <= a.j + 1, inB = i >= b.i && i <= b.i + 1 && j >= b.j && j <= b.j + 1;
+    if (!inA && !inB) tiles.push(tileIJ(i, j));
+  }
+  return tiles.filter(Boolean);
+}
+// Where this later refinery part goes: its corner tile, or null if there is no refinery site yet.
+export function slotTile(type) {
+  const b = BUILDINGS[type], site = b && b.slot ? refinerySite() : null;
+  if (!site) return null;
+  const s = site.layout.slots[b.slot];
+  return tileIJ(s.i, s.j);
+}
+function checkSlot(type, restoring) {
+  const b = BUILDINGS[type], melter = placed.find(q => q.refinery);
+  if (!melter) return { ok: false, why: `Build the Ice Melter first. Placing it picks the Fuel Refinery's site, and the ${b.name} goes in spot ${b.slot + 1} of the row.` };
+  if (!restoring && melter.state !== 'done') return { ok: false, why: `Wait for the Ice Melter to be finished: the ${b.name} is piped to it.` };
+  const L = melter.refinery.layout, tile = slotTile(type), footprint = footprintAt(type, tile), gap = gapTiles(L, b.slot);
+  const turn = ROT_DIR.indexOf(L.dir);
+  if (footprint.some(t => !t || !t.refinery) || placed.some(q => q.type === type)) return { ok: false, why: `The ${b.name}'s spot in the Fuel Refinery row is taken.`, tile, turn };
+  if (!restoring && boxesIn([...footprint, ...gap])) return { ok: false, why: `The ${b.name} and its pipe would wall in some ground, so the bots could not get there. Move something nearby first.`, tile, turn };
+  const run = routeConduit(footprint, L.tiles);
+  if (!run) return { ok: false, why: `A conduit cannot reach the base from the ${b.name}'s spot. Keep the snow beside the refinery row clear.`, tile, turn };
+  return { ok: true, footprint, porch: [], run, source: null, slot: { dir: L.dir, gap }, tile, turn };
+}
+
 // Can this building go here? Returns { ok, why, footprint, run, turn }. `rot` is the player's quarter turns (0..3),
 // or null to let the game choose (the homes and the Canteen then take the door side with the shortest corridor).
 const ROT_DIR = ['E', 'N', 'W', 'S'];
 export function checkPlace(type, tile, { dir = null, restoring = false, rot = null } = {}) {
   const want = rot == null ? null : ((rot | 0) % 4 + 4) % 4;
   if (want != null && BUILDINGS[type] && BUILDINGS[type].refinery) dir = ROT_DIR[want];
+  if (BUILDINGS[type] && BUILDINGS[type].slot) return checkSlot(type, restoring); // (it always goes in its own spot)
   if (!tile) return { ok: false, why: 'Point at the snow.' };
   const footprint = footprintAt(type, tile);
   if (footprint.some(t => t && t.refinery)) return { ok: false, why: "That ground is kept for the Fuel Refinery's other parts. Pick open snow somewhere else." };
@@ -1284,10 +1445,11 @@ export function checkPlace(type, tile, { dir = null, restoring = false, rot = nu
 
 // Place it: pay, reserve the ground, and hand the site to the builder bot. Returns the new site or null.
 // Every building can be turned: its door (or, for the Fuel Refinery, the way its row runs) faces the player's way.
-export const canTurn = type => !!BUILDINGS[type];
+export const canTurn = type => !!BUILDINGS[type] && !BUILDINGS[type].slot; // (a later refinery part faces along the row)
 export function place(type, tile, { restoring = false, dir = null, rot = null } = {}) {
   const check = checkPlace(type, tile, { dir, restoring, rot });
   if (!check.ok || (!restoring && !canAfford(type))) return null;
+  if (check.tile) tile = check.tile; // a later refinery part goes in its own spot, wherever the tap was
   if (!restoring) for (const [good, n] of Object.entries(BUILDINGS[type].cost)) addStock(good, -n);
   const c = footprintCentre(type, tile);
   for (const t of check.footprint) { t.open = false; t.walk = false; refreshTile(t); }
@@ -1295,6 +1457,7 @@ export function place(type, tile, { restoring = false, dir = null, rot = null } 
   for (const t of check.porch) { t.open = false; t.walk = false; t.porch = true; refreshTile(t); }
   if (check.corridor) for (const t of check.corridor.tiles) { t.open = false; t.walk = false; t.corridor = true; refreshTile(t); } // the walkway: bots go round it
   if (check.refinery) for (const t of check.refinery.tiles) if (t.open) { t.open = false; t.refinery = true; refreshTile(t); } // kept for the later parts (still fine to drive over)
+  if (check.slot) for (const t of check.slot.gap) { t.walk = false; refreshTile(t); } // the pipe runs across the gap
   const group = buildModel(type);
   group.position.set(c.x, 0, c.z); group.scale.set(1, 0.02, 1); group.visible = false;
   if (group.userData.stages) { group.scale.set(1, 1, 1); for (const sg of group.userData.stages) { sg.scale.y = 0.02; sg.visible = false; } }
@@ -1303,7 +1466,8 @@ export function place(type, tile, { restoring = false, dir = null, rot = null } 
   if (check.corridor) { group.rotation.y = check.corridor.rot; plan.rotation.y = check.corridor.rot; }
   if (check.refinery) { group.rotation.y = ROW_YAW[check.refinery.dir]; plan.rotation.y = ROW_YAW[check.refinery.dir]; }
   const turn = check.turn ?? 0; // quarter turns (its front, local +x, turns with it)
-  if (turn && !check.corridor && !check.refinery) { group.rotation.y = turn * Math.PI / 2; plan.rotation.y = turn * Math.PI / 2; }
+  if (check.slot) { group.rotation.y = ROW_YAW[check.slot.dir]; plan.rotation.y = ROW_YAW[check.slot.dir]; }
+  if (turn && !check.corridor && !check.refinery && !check.slot) { group.rotation.y = turn * Math.PI / 2; plan.rotation.y = turn * Math.PI / 2; }
   if (check.source) check.source.usedBy = type; // one machine per spot
   const site = { type, tile: { i: tile.i, j: tile.j }, x: c.x, z: c.z, group, plan, worker: null, doorOpen: 0, doorShown: 0, conduit: check.corridor ? corridorPieces(check.corridor) : conduitMesh(check.run, c, BUILDINGS[type].pipe), corrJoins: check.corridor ? [...check.corridor.links].filter(([k]) => !check.corridor.tiles.some(t => tkey(t) === k)) : null, state: 'planned', progress: 0, run: check.run, source: check.source };
   site.joinLinks = site.corrJoins; // (kept: a home that moves away closes these openings again)
@@ -1311,6 +1475,7 @@ export function place(type, tile, { restoring = false, dir = null, rot = null } 
   site.corridorKeys = check.corridor ? check.corridor.tiles.map(tkey) : [];
   if (check.refinery) site.refinery = { dir: check.refinery.dir, layout: check.refinery, ghost: siteGhost(check.refinery) };
   site.rot = turn;
+  if (check.slot) site.gap = check.slot.gap;
   if (check.corridor) site.cr = rulesV;
   placed.push(site);
   return site;
@@ -1341,12 +1506,13 @@ export function removeSite(site, { keepMeshes = false } = {}) {
   if (site.state === 'done') closeJoins(site);
   for (const k of site.corridorKeys || []) corridorTiles.delete(k);
   const tile = tileIJ(site.tile.i, site.tile.j);
-  const free = t => { if (!t) return; t.open = !t.conduit; t.walk = true; t.porch = false; t.corridor = false; refreshTile(t); };
+  const free = t => { if (!t) return; t.open = !t.conduit && !t.refinery; t.walk = true; t.porch = false; t.corridor = false; refreshTile(t); };
   if (tile) { footprintAt(site.type, tile).forEach(free); porchAt(site.type, tile, site.rot).forEach(free); }
   for (const k of site.corridorKeys || []) { const [ci, cj] = k.split(',').map(Number); free(tileIJ(ci, cj)); }
   // a conduit tile goes back to plain snow unless another building's conduit shares it
   for (const t of site.run || []) if (!placed.some(o => (o.run || []).includes(t))) { t.conduit = false; t.open = true; refreshTile(t); }
   if (site.source && site.source.usedBy === site.type) site.source.usedBy = null;
+  for (const t of site.gap || []) { t.walk = true; refreshTile(t); } // a later refinery part's pipe gap is open again
   if (site.refinery) { // the whole refinery site is given back
     dropGhost(site.refinery.ghost); site.refinery.ghost = null;
     for (const t of site.refinery.layout.tiles) if (t && t.refinery) { t.refinery = false; t.open = !t.conduit; refreshTile(t); }
@@ -1421,6 +1587,10 @@ function closeJoins(site) {
 // Can this building be moved at all? { ok, why }
 export function canMove(site) {
   if (!site || site.state !== 'done') return { ok: false, why: 'Only a finished building can be moved.' };
+  const b = BUILDINGS[site.type];
+  if (b.slot) return { ok: false, why: `The ${b.name} is piped to the Ice Melter, so it stays in its spot in the Fuel Refinery row.` };
+  const part = site.refinery && placed.find(q => BUILDINGS[q.type].slot);
+  if (part) return { ok: false, why: `The ${BUILDINGS[part.type].name} is piped to the Ice Melter now, so the Fuel Refinery stays where it is.` };
   const mine = new Set(site.corridorKeys || []);
   const other = mine.size && placed.find(o => o !== site && (o.joinKeys || []).some(k => mine.has(k)));
   if (other) return { ok: false, why: `The ${BUILDINGS[other.type].name}'s corridor runs through this one, so it has to stay. Move the ${BUILDINGS[other.type].name} first.` };
@@ -1509,6 +1679,11 @@ export function updateBuildings(t, dt) {
       u.heater.emissiveIntensity = p.melting ? 0.9 + Math.sin(t * 2.2) * 0.15 : 0;
       u.melt.scale.y = Math.max(0.03, Math.min(1, p.meltFrac || 0));
       u.status.emissiveIntensity = p.melting ? 1.4 : 0;
+    }
+    if (u.outletCap) u.outletCap.visible = !placed.some(q => q.type === 'electrolyzer' && (q.state === 'done' || q.state === 'laying')); // the pipe is bolted on
+    if (u.bubbles) { // the Electrolyzer: bubbles rise in its sight glasses (faster for hydrogen) and its light is on while it splits water
+      for (const b of u.bubbles) { b.mesh.visible = !!p.splitting; if (p.splitting) b.mesh.position.y = b.y0 + ((t * b.speed + b.phase) % 1) * b.h; }
+      u.status.emissiveIntensity = p.splitting ? 1.4 : 0;
     }
     if (p.refinery) p.refinery.ghost.userData.slots.forEach((sg, k) => { if (sg) sg.visible = !placed.some(q => q.type === REFINERY[k].type); });
     if (u.hobs) u.hobs.visible = cooking;

@@ -14,7 +14,8 @@ export const BATTERY = 1200;           // how much power the landing pod's batte
 const USE = { air: 0.1, water: 0.1 };  // per colonist per second
 const MAKE = { airMaker: 0.4, waterStation: 0.4, greenhouse: 0.1 }; // per running machine per second (an Air Maker is enough for 4 colonists; greenhouse plants add a little air)
 // A colonist working at a building makes it work faster (see JOBS in buildings.js).
-export const POWER_USE = { dome: 2, airMaker: 2, waterStation: 2, greenhouse: 1, canteen: 1, iceMelter: 2, solar: 0, geothermal: 0 };
+export const POWER_USE = { dome: 2, airMaker: 2, waterStation: 2, greenhouse: 1, canteen: 1, iceMelter: 2, electrolyzer: 4, solar: 0, geothermal: 0 };
+export const SPARE_AIR = 0.1; // air per second from the Electrolyzer's spare oxygen while it splits water (one colonist breathes 0.1)
 export const POWER_MAKE = { solar: 1.5, geothermal: 8 };
 
 export const life = {
@@ -62,6 +63,7 @@ export function updateLife(dt) {
   for (const p of running) if (p.powered) {
     if (p.type === 'airMaker' || p.type === 'greenhouse') airIn += MAKE[p.type] * workBoost(p);
     if (p.type === 'waterStation') waterIn += MAKE.waterStation * workBoost(p);
+    if (p.spareO2) airIn += SPARE_AIR; // the Electrolyzer's spare oxygen (see refinery.js)
   }
   life.airRate = airIn - USE.air * life.colonists;
   life.waterRate = waterIn - USE.water * life.colonists;
