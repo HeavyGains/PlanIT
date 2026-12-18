@@ -27,7 +27,7 @@ export const ISLANDS = [
       { id: 'refinery', text: 'Build the Fuel Refinery parts',
         parts: [
           { type: 'iceMelter',    name: 'Ice Melter',   icon: '🧊', level: 1, about: 'Melts ice from storage into meltwater for the refinery. It needs power, and it pauses whenever the colony needs help.' },
-          { type: 'electrolyzer', name: 'Electrolyzer', icon: '⚡', level: 2, about: 'Uses electricity to split meltwater into hydrogen and oxygen.' },
+          { type: 'electrolyzer', name: 'Electrolyzer', icon: '⚡', level: 2, about: 'Uses lots of electricity to split meltwater into hydrogen and oxygen: twice as much hydrogen as oxygen. The hydrogen waits for the Gas Chiller, and the spare oxygen tops up the air.' },
           { type: 'gasChiller',   name: 'Gas Chiller',  icon: '❄️', level: 3, about: 'Chills the hydrogen and oxygen until they turn into liquids.' },
           { type: 'fuelTanks',    name: 'Fuel Tanks',   icon: '🛢️', level: 4, about: 'Big insulated tanks that keep the liquid fuel icy cold.' },
           { type: 'fuelLine',     name: 'Fuel Line',    icon: '🔧', level: 5, about: 'Pipes the finished fuel out to the launch pad.' },
